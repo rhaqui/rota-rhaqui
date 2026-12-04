@@ -33,16 +33,16 @@ async function iniciarContas() {
   if ($('cMes')) return;
   const { data: empresas } = await banco.from('empresas').select('id, nome').order('nome');
   const topo = document.createElement('div'); topo.className = 'nao-imprimir';
-  topo.innerHTML = '<label for="cMes">Mês</label><input id="cMes" type="month">' +
-    '<label for="cTipo">Relatório</label><select id="cTipo"></select>' +
-    '<button type="button" id="cGerar">Gerar relatório</button>' +
-    '<button type="button" id="cImprimir" class="botao2" hidden>Imprimir / salvar PDF</button>';
+  // Uma linha só: mês + qual relatório + imprimir. O relatório aparece sozinho ao escolher.
+  topo.innerHTML = '<div class="barra"><input id="cMes" type="month" aria-label="Mês"><select id="cTipo" aria-label="Relatório"></select>' +
+    '<button type="button" id="cImprimir">Imprimir / PDF</button></div>';
   bloco.append(topo);
   const rel = document.createElement('div'); rel.id = 'relatorio'; bloco.append(rel);
   $('cMes').value = mesAtual();
   for (const e of empresas || []) $('cTipo').append(new Option('A RECEBER · ' + e.nome, 'empresa:' + e.id));
   $('cTipo').append(new Option('A PAGAR · Motoristas', 'motoristas'));
-  $('cGerar').onclick = gerarRelatorio;
+  $('cMes').onchange = gerarRelatorio; $('cTipo').onchange = gerarRelatorio;
+  gerarRelatorio();
   $('cImprimir').onclick = () => window.print();
 }
 
@@ -112,7 +112,6 @@ async function gerarRelatorio() {
     }
     resumoFinal(rel, [['TOTAL A PAGAR', total]]);
   }
-  $('cImprimir').hidden = false;
 }
 
 // Desenha uma tabela. A última coluna é o valor (somado no rodapé). Devolve o total.
@@ -120,7 +119,7 @@ function tabela(onde, titulo, colunas, linhas) {
   const h = document.createElement('h3'); h.textContent = titulo; onde.append(h);
   if (!linhas.length) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = 'Nada neste mês.'; onde.append(p); return 0; }
   const caixa = document.createElement('div'); caixa.className = 'tabela-rolar';
-  const t = document.createElement('table');
+  const t = document.createElement('table'); t.className = 'grade';
   const cab = t.insertRow();
   colunas.forEach((c, i) => { const th = document.createElement('th'); th.textContent = c; if (i === colunas.length - 1) th.className = 'num'; cab.append(th); });
   let total = 0;
