@@ -121,7 +121,9 @@ function estilosMotorista() {
     // Barra de abas embaixo
     '.abas-baixo{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;background:#fff;border-top:1px solid var(--linha);display:grid;grid-template-columns:repeat(4,1fr);padding:6px 0 10px;z-index:10}' +
     '.abas-baixo button{margin:0;background:none;color:#8a9692;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;font-size:11px;text-transform:none;letter-spacing:0;font-weight:600}' +
-    '.abas-baixo button.ativo{color:#E58A1F}';
+    '.abas-baixo button.ativo{color:#E58A1F}' +
+    '.fornecido{display:flex;align-items:center;justify-content:center;gap:8px;margin:28px 0 8px;font-size:11px;color:var(--suave)}' +
+    '.fornecido img{height:16px;width:auto}';
   document.head.append(css);
 }
 
@@ -159,6 +161,7 @@ function abrirAba(id) {
   if (id === 'vouchers') telaVouchers(app);
   if (id === 'ganhos') telaGanhos(app);
   if (id === 'perfil') telaPerfil(app);
+  app.append(assinaturaRHAqui());
   window.scrollTo(0, 0);
 }
 
@@ -178,6 +181,13 @@ function cabecalho() {
   };
   c.append(olho);
   return c;
+}
+
+// Rodapé: mostra que o sistema é fornecido pela RHAqui (logo oficial), como no Ponto RHAqui.
+function assinaturaRHAqui() {
+  const r = document.createElement('div'); r.className = 'fornecido';
+  r.innerHTML = '<span>Sistema Rota · fornecido por</span><img src="/img/rhaqui_logo_verde.webp" alt="RHAqui">';
+  return r;
 }
 
 function secao(onde, texto) { const s = document.createElement('div'); s.className = 'secao'; s.textContent = texto; onde.append(s); return s; }
