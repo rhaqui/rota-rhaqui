@@ -244,8 +244,8 @@
       $('papel').textContent = 'Você entrou como ' + perfil.papel + '.';
       await mostrarAvatar($('avatar'), perfil.foto, perfil.nome);
       $('blocoFoto').hidden = !!perfil.foto;               // !! transforma em verdadeiro/falso
-      if (perfil.papel === 'motorista') { mostrarStatus(); await mostrarCarro(); }
-      if (perfil.papel === 'gestor') { iniciarCadastros(perfil.cooperativa_id); await mostrarMotoristas(); }
+      if (perfil.papel === 'motorista') { mostrarStatus(); iniciarMinhasViagens(); await mostrarCarro(); }
+      if (perfil.papel === 'gestor') { iniciarViagensGestor(); iniciarContas(); iniciarCadastros(perfil.cooperativa_id); await mostrarMotoristas(); }
     }
 
     // 7a) Mostra a foto redonda. As fotos ficam num "armário" privado, então
@@ -416,6 +416,8 @@
     banco.auth.getSession().then(({ data }) => { if (data.session) mostrarPainel(); });
   </script>
   <!-- Tela de cadastros do gestor (arquivo separado para ficar mais fácil de ler). -->
+  <script src="viagens.js"></script>
+  <script src="contas.js"></script>
   <script src="cadastros.js"></script>
 </body>
 </html>
