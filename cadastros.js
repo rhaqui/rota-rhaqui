@@ -14,12 +14,16 @@ const DIAS = [['seg a sex', 'Segunda a sexta'], ['seg a sab', 'Segunda a sábado
               ['todos os dias', 'Todos os dias'], ['dias alternados', 'Dias alternados']];
 
 // Busca uma lista no banco para virar as opções de um campo "escolha".
-async function opcoes(tabela, colunas, rotulo, filtro) {
+async function opcoes(tabela, colunas, rotulo, filtro, valorDe) {
   let q = banco.from(tabela).select(colunas);
   if (filtro) q = filtro(q);
   const { data } = await q;
-  return (data || []).map((x) => [x.id || x.placa, rotulo(x)]);
+  return (data || []).map((x) => [valorDe ? valorDe(x) : (x.id || x.placa), rotulo(x)]);
 }
+// Lista de cidades (o valor guardado é o nome da cidade).
+const CIDADES = () => opcoes('cidades', 'nome, distancia_km', (x) => x.nome + (x.distancia_km ? ' (' + x.distancia_km + ' km)' : ''),
+  (q) => q.order('distancia_km'), (x) => x.nome);
+const STATUS_MOT = { disponivel: '🟢 Disponível', descansando: '😴 Descansando', manutencao: '🔧 Em manutenção', em_rota: '🚐 Em rota' };
 
 // Aviso de vencimento: vermelho se venceu, laranja se vence em até 30 dias.
 function vencimento(nome, d) {
@@ -39,24 +43,28 @@ const RECEITAS = {
       { n: 'cnpj', r: 'CNPJ' },
       { n: 'endereco', r: 'Endereço' },
       { n: 'contato', r: 'Contato (nome e telefone)' },
+      { n: 'avulsa_pct_empresa', r: 'Viagem Avulsa: % que a empresa paga', tipo: 'number', padrao: 50 },
     ],
-    resumo: (e) => [e.nome, [e.cnpj, e.contato].filter(Boolean).join(' · ')],
+    resumo: (e) => [e.nome, [e.cnpj, e.contato, 'Avulsa: empresa paga ' + (e.avulsa_pct_empresa == null ? 50 : e.avulsa_pct_empresa) + '%'].filter(Boolean).join(' · ')],
   },
 
   roteiros: {
     titulo: 'Roteiros', tabela: 'roteiros', ordem: 'apanha', select: '*, empresas(nome)',
     campos: [
       { n: 'empresa_id', r: 'Empresa', tipo: 'escolha', obr: true, op: () => opcoes('empresas', 'id, nome', (x) => x.nome) },
-      { n: 'destino', r: 'Bairro ou cidade dos passageiros', obr: true },
+      { n: 'destino', r: 'Cidade dos passageiros', tipo: 'escolha', obr: true, op: CIDADES },
       { n: 'apanha', r: 'Hora da apanha', tipo: 'time', obr: true },
       { n: 'retorno', r: 'Hora do retorno (se tiver)', tipo: 'time' },
       { n: 'dias', r: 'Dias', tipo: 'escolha', obr: true, op: async () => DIAS },
-      { n: 'valor', r: 'Valor de cada viagem (R$)', tipo: 'number' },
+      { n: 'valor', r: 'A RECEBER da empresa por viagem (R$)', tipo: 'number' },
+      { n: 'valor_motorista', r: 'A PAGAR ao motorista por viagem (R$)', tipo: 'number' },
       { n: 'ativo', r: 'Roteiro ativo', tipo: 'marcar', padrao: true },
     ],
     resumo: (r) => [(r.empresas ? r.empresas.nome : '') + ' x ' + r.destino,
       'Apanha ' + hora(r.apanha) + (r.retorno ? ' · retorno ' + hora(r.retorno) : '') + ' · ' + r.dias +
-      ' · ' + dinheiro(r.valor) + (r.ativo === false ? ' · INATIVO' : '')],
+      (r.ativo === false ? ' · INATIVO' : ''),
+      'Receber ' + dinheiro(r.valor) + ' · Pagar motorista ' + dinheiro(r.valor_motorista) +
+      (r.valor != null && r.valor_motorista != null ? ' · Sobra ' + dinheiro(r.valor - r.valor_motorista) : '')],
   },
 
   passageiros: {
@@ -104,7 +112,49 @@ const RECEITAS = {
       { n: 'telefone', r: 'Telefone' },
       { n: 'cnh_vence', r: 'Validade da CNH', tipo: 'date' },
     ],
-    resumo: (m) => [m.nome, (m.telefone || 'sem telefone') + ' · ' + vencimento('CNH', m.cnh_vence)],
+    resumo: (m) => [m.nome, (STATUS_MOT[m.status] || '') + ' · ' + (m.telefone || 'sem telefone'), vencimento('CNH', m.cnh_vence)],
+  },
+
+  avulsas: {
+    titulo: 'Viagens avulsas', tabela: 'avulsas', ordem: 'data', select: '*, empresas(nome), perfis(nome)',
+    aviso: 'Benefício Viagem Avulsa: o funcionário pede uma viagem fora do roteiro. A empresa paga um percentual e o passageiro paga o resto. Se deixar o % vazio, uso o % cadastrado na empresa.',
+    campos: [
+      { n: 'empresa_id', r: 'Empresa', tipo: 'escolha', obr: true, op: () => opcoes('empresas', 'id, nome', (x) => x.nome) },
+      { n: 'passageiro_id', r: 'Passageiro cadastrado', tipo: 'escolha', op: () => opcoes('passageiros', 'id, nome', (x) => x.nome) },
+      { n: 'passageiro_nome', r: 'Ou nome do passageiro (se não for cadastrado)' },
+      { n: 'data', r: 'Data', tipo: 'date', obr: true },
+      { n: 'hora', r: 'Hora', tipo: 'time' },
+      { n: 'origem', r: 'Saindo de', tipo: 'escolha', op: CIDADES },
+      { n: 'destino', r: 'Indo para', tipo: 'escolha', op: CIDADES },
+      { n: 'valor_total', r: 'Valor total da viagem (R$)', tipo: 'number', obr: true },
+      { n: 'pct_empresa', r: '% que a empresa paga', tipo: 'number' },
+      { n: 'valor_motorista', r: 'A PAGAR ao motorista (R$)', tipo: 'number' },
+      { n: 'motorista_id', r: 'Motorista', tipo: 'escolha', op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista')) },
+      { n: 'status', r: 'Situação', tipo: 'escolha', obr: true, op: async () => [['pedida', 'Pedida'], ['confirmada', 'Confirmada'], ['feita', 'Feita'], ['cancelada', 'Cancelada']] },
+      { n: 'passageiro_pagou', r: 'Passageiro já pagou a parte dele', tipo: 'marcar', padrao: false },
+    ],
+    // Se o % ficou vazio, usa o % cadastrado na empresa.
+    antesDeSalvar: async (novo) => {
+      if (novo.pct_empresa == null) {
+        const { data } = await banco.from('empresas').select('avulsa_pct_empresa').eq('id', novo.empresa_id).single();
+        novo.pct_empresa = data && data.avulsa_pct_empresa != null ? data.avulsa_pct_empresa : 50;
+      }
+    },
+    resumo: (a) => [dataBR(a.data) + ' ' + hora(a.hora) + ' · ' + (a.passageiro_nome || 'passageiro cadastrado') + ' (' + (a.empresas ? a.empresas.nome : '') + ')',
+      (a.origem || '?') + ' → ' + (a.destino || '?') + ' · ' + a.status + (a.perfis ? ' · ' + a.perfis.nome : ''),
+      'Total ' + dinheiro(a.valor_total) + ' · Empresa ' + dinheiro(a.valor_empresa) + ' (' + a.pct_empresa + '%) · Passageiro ' + dinheiro(a.valor_passageiro) +
+      (a.passageiro_pagou ? ' ✔ pago' : ' · a receber') + ' · Motorista ' + dinheiro(a.valor_motorista)],
+  },
+
+  cidades: {
+    titulo: 'Cidades', tabela: 'cidades', ordem: 'distancia_km',
+    aviso: 'Cidades atendidas, com a distância aproximada de Salvador pela estrada. Corrija se precisar.',
+    campos: [
+      { n: 'nome', r: 'Cidade', obr: true },
+      { n: 'distancia_km', r: 'Distância de Salvador (km)', tipo: 'number' },
+      { n: 'obs', r: 'Observação' },
+    ],
+    resumo: (c) => [c.nome, (c.distancia_km != null ? c.distancia_km + ' km' : '') + (c.obs ? ' · ' + c.obs : '')],
   },
 
   convites: {
