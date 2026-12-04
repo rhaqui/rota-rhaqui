@@ -54,9 +54,10 @@
     <!-- FORMULÁRIO DE ENTRADA. "id" é o nome que o JavaScript usa para achar cada parte. -->
     <form id="formulario">
       <h1 id="titulo">Entrar</h1>
-      <p class="sub" id="subtitulo">Use o e-mail e a senha cadastrados pela sua cooperativa.</p>
-      <label for="email">E-mail</label>
-      <input id="email" type="email" autocomplete="email" required>
+      <p class="sub" id="subtitulo">Use seu CPF e a senha cadastrada na sua cooperativa.</p>
+      <label for="cpf">CPF</label>
+      <!-- inputmode="numeric" abre o teclado de números no celular. -->
+      <input id="cpf" type="text" inputmode="numeric" autocomplete="username" placeholder="000.000.000-00" maxlength="14" required>
       <label for="senha">Senha</label>
       <input id="senha" type="password" autocomplete="current-password" minlength="6" required>
       <button id="botao" type="submit">Entrar</button>
@@ -99,10 +100,24 @@
       avisar('');
     };
 
+    // 4b) CPF: enquanto digita, coloca os pontos e o traço (000.000.000-00).
+    $('cpf').oninput = () => {
+      const n = $('cpf').value.replace(/\D/g, '').slice(0, 11); // \D = tudo que não é número
+      $('cpf').value = n.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+    };
+
+    // 4c) O Supabase faz login por e-mail. Então transformamos o CPF num "e-mail interno"
+    //     que ninguém usa de verdade: 12345678900@cpf.rotarhaqui.app
+    function cpfParaEmail(cpf) {
+      return cpf.replace(/\D/g, '') + '@cpf.rotarhaqui.app';
+    }
+
     // 5) Quando aperta o botão principal: entra ou cria a conta no Supabase.
     $('formulario').onsubmit = async (evento) => {
       evento.preventDefault(); // impede a página de recarregar
-      const email = $('email').value.trim();
+      const numeros = $('cpf').value.replace(/\D/g, '');
+      if (numeros.length !== 11) { avisar('Digite os 11 números do CPF.', 'erro'); return; }
+      const email = cpfParaEmail(numeros);
       const senha = $('senha').value;
       $('botao').disabled = true;
       avisar('Aguarde...');
@@ -116,7 +131,7 @@
       if (resposta.error) {
         avisar(traduzirErro(resposta.error.message), 'erro');
       } else if (criandoConta && !resposta.data.session) {
-        avisar('Conta criada! Abra seu e-mail e clique no link de confirmação.', 'ok');
+        avisar('Conta criada! Agora toque em "Já tenho conta. Entrar".', 'ok');
       } else {
         mostrarPainel();
       }
@@ -124,9 +139,9 @@
 
     // 6) Deixa as mensagens de erro do Supabase em português.
     function traduzirErro(msg) {
-      if (msg.includes('Invalid login')) return 'E-mail ou senha incorretos.';
-      if (msg.includes('Email not confirmed')) return 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).';
-      if (msg.includes('already registered')) return 'Este e-mail já tem conta. Use "Entrar".';
+      if (msg.includes('Invalid login')) return 'CPF ou senha incorretos.';
+      if (msg.includes('Email not confirmed')) return 'Sua conta ainda não foi liberada. Fale com o gestor da cooperativa.';
+      if (msg.includes('already registered')) return 'Este CPF já tem conta. Use "Entrar".';
       if (msg.includes('Password')) return 'A senha precisa ter pelo menos 6 caracteres.';
       return 'Não deu certo: ' + msg;
     }
@@ -137,10 +152,11 @@
       const { data: perfil } = await banco.from('perfis').select('nome, papel').eq('id', usuario.user.id).maybeSingle();
       $('formulario').style.display = 'none';
       $('painel').style.display = 'block';
-      $('nome').textContent = perfil ? perfil.nome : usuario.user.email;
+      // Se ainda não tem perfil, mostra o CPF (os 11 números antes do @).
+      $('nome').textContent = perfil ? perfil.nome : usuario.user.email.split('@')[0].replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
       $('papel').textContent = perfil
         ? 'Você entrou como ' + perfil.papel + '.'
-        : 'Login funcionando! Falta a cooperativa ligar seu e-mail a um perfil (motorista, gestor, empresa ou passageiro).';
+        : 'Login funcionando! Falta a cooperativa ligar seu CPF a um perfil (gestor ou motorista).';
     }
 
     // 8) Botão Sair.
