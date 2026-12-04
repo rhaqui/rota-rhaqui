@@ -1,0 +1,149 @@
+// ROTA RHAQUI · PRESTAÇÃO DE CONTAS (modo aula)
+// A RECEBER: relatório do mês por EMPRESA (viagens finalizadas + parte da empresa nas viagens avulsas).
+// A PAGAR: quanto cada MOTORISTA tem para receber no mês.
+// Botão "Imprimir / salvar PDF" usa a impressão do navegador.
+// Usa "banco", "$", "novoBloco", "reais" e "horaDe" (de viagens.js).
+
+(function () {
+  const css = document.createElement('style');
+  css.textContent =
+    '#relatorio table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}' +
+    '#relatorio th,#relatorio td{border-bottom:1px solid var(--linha);padding:5px 4px;text-align:left;vertical-align:top}' +
+    '#relatorio td.num,#relatorio th.num{text-align:right;white-space:nowrap}' +
+    '#relatorio .total td{font-weight:700;border-top:2px solid var(--verde)}' +
+    '#relatorio h3{font-family:"Sora",sans-serif;font-size:15px;margin:14px 0 2px}' +
+    '.tabela-rolar{overflow-x:auto}' +
+    // Na impressão, só o relatório aparece.
+    '@media print{body *{visibility:hidden}#relatorio,#relatorio *{visibility:visible}' +
+    '#relatorio{position:absolute;left:0;top:0;width:100%;padding:0 8mm}.nao-imprimir{display:none!important}}';
+  document.head.append(css);
+})();
+
+const mesAtual = () => new Date(Date.now() - 3 * 3600000).toISOString().slice(0, 7);  // "2026-12"
+function faixaDoMes(mes) {
+  const [a, m] = mes.split('-').map(Number);
+  const prox = m === 12 ? (a + 1) + '-01' : a + '-' + String(m + 1).padStart(2, '0');
+  return [mes + '-01T00:00:00-03:00', prox + '-01T00:00:00-03:00', mes + '-01', prox + '-01'];
+}
+const nomeDoMes = (mes) => new Date(mes + '-15').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+const dataCurta = (ts) => new Date(ts).toLocaleDateString('pt-BR', { timeZone: 'America/Bahia' });
+
+async function iniciarContas() {
+  const bloco = novoBloco('blocoContas', 'Prestação de contas', $('blocoCadastros'));
+  if ($('cMes')) return;
+  const { data: empresas } = await banco.from('empresas').select('id, nome').order('nome');
+  const topo = document.createElement('div'); topo.className = 'nao-imprimir';
+  topo.innerHTML = '<label for="cMes">Mês</label><input id="cMes" type="month">' +
+    '<label for="cTipo">Relatório</label><select id="cTipo"></select>' +
+    '<button type="button" id="cGerar">Gerar relatório</button>' +
+    '<button type="button" id="cImprimir" class="botao2" hidden>Imprimir / salvar PDF</button>';
+  bloco.append(topo);
+  const rel = document.createElement('div'); rel.id = 'relatorio'; bloco.append(rel);
+  $('cMes').value = mesAtual();
+  for (const e of empresas || []) $('cTipo').append(new Option('A RECEBER · ' + e.nome, 'empresa:' + e.id));
+  $('cTipo').append(new Option('A PAGAR · Motoristas', 'motoristas'));
+  $('cGerar').onclick = gerarRelatorio;
+  $('cImprimir').onclick = () => window.print();
+}
+
+async function gerarRelatorio() {
+  const rel = $('relatorio'); rel.textContent = 'Gerando...';
+  const mes = $('cMes').value; const tipo = $('cTipo').value;
+  const [ini, fim, d1, d2] = faixaDoMes(mes);
+  const { data: coop } = await banco.from('cooperativas').select('nome').single();
+  rel.innerHTML = '';
+  const cab = document.createElement('div');
+  cab.innerHTML = '<img src="/img/rhaqui_logo_verde.webp" alt="RHAqui" style="height:22px"><h3></h3><div class="pequeno"></div>';
+  rel.append(cab);
+
+  if (tipo.startsWith('empresa:')) {
+    // ---------- A RECEBER DA EMPRESA ----------
+    const empresaId = tipo.slice(8);
+    const { data: emp } = await banco.from('empresas').select('nome, cnpj').eq('id', empresaId).single();
+    cab.querySelector('h3').textContent = 'Prestação de contas · ' + emp.nome;
+    cab.querySelector('.pequeno').textContent = (coop ? coop.nome : '') + ' · ' + nomeDoMes(mes) + (emp.cnpj ? ' · CNPJ ' + emp.cnpj : '');
+
+    const { data: viagens } = await banco.from('viagens')
+      .select('numero, saida_prevista, descricao, sentido, valor, motorista_nome, passageiros_texto, perfis(nome), viagem_passageiros(presente, passageiros(nome))')
+      .eq('empresa_id', empresaId).eq('status', 5).gte('saida_prevista', ini).lt('saida_prevista', fim)
+      .order('saida_prevista');
+    const linhas = (viagens || []).map((v) => [
+      v.numero || '', dataCurta(v.saida_prevista), horaDe(v.saida_prevista), v.descricao || '',
+      ((v.viagem_passageiros || []).filter((p) => p.presente !== false).map((p) => p.passageiros && p.passageiros.nome).filter(Boolean).join(', ')) || v.passageiros_texto || '',
+      v.perfis ? v.perfis.nome : (v.motorista_nome || ''), Number(v.valor || 0)]);
+    const totalV = tabela(rel, 'Viagens', ['Nº', 'Data', 'Hora', 'Itinerário', 'Passageiros', 'Motorista', 'Valor'], linhas);
+
+    const { data: avs } = await banco.from('avulsas')
+      .select('data, hora, passageiro_nome, origem, destino, valor_total, pct_empresa, valor_empresa, passageiros(nome)')
+      .eq('empresa_id', empresaId).eq('status', 'feita').gte('data', d1).lt('data', d2).order('data');
+    let totalA = 0;
+    if ((avs || []).length) {
+      totalA = tabela(rel, 'Benefício Viagem Avulsa (parte da empresa)', ['Data', 'Passageiro', 'Trajeto', 'Total', '% empresa', 'Empresa paga'],
+        avs.map((a) => [a.data.split('-').reverse().join('/'), (a.passageiros ? a.passageiros.nome : a.passageiro_nome) || '',
+          (a.origem || '') + ' → ' + (a.destino || ''), reais(a.valor_total), a.pct_empresa + '%', Number(a.valor_empresa || 0)]));
+    }
+    resumoFinal(rel, [['Viagens (' + linhas.length + ')', totalV], ['Viagens avulsas', totalA], ['TOTAL A RECEBER', totalV + totalA]]);
+  } else {
+    // ---------- A PAGAR AOS MOTORISTAS ----------
+    cab.querySelector('h3').textContent = 'A pagar aos motoristas';
+    cab.querySelector('.pequeno').textContent = (coop ? coop.nome : '') + ' · ' + nomeDoMes(mes);
+    const { data: viagens } = await banco.from('viagens')
+      .select('valor_motorista, motorista_nome, perfis(nome)')
+      .eq('status', 5).gte('saida_prevista', ini).lt('saida_prevista', fim);
+    const { data: avs } = await banco.from('avulsas').select('valor_motorista, perfis(nome)')
+      .eq('status', 'feita').gte('data', d1).lt('data', d2);
+    // Soma por motorista.
+    const por = {};
+    const somar = (nome, campo, valor) => {
+      por[nome] = por[nome] || { viagens: 0, semValor: 0, valorViagens: 0, avulsas: 0, valorAvulsas: 0 };
+      por[nome][campo]++;
+      if (valor == null) por[nome].semValor++;
+      else por[nome][campo === 'viagens' ? 'valorViagens' : 'valorAvulsas'] += Number(valor);
+    };
+    for (const v of viagens || []) somar(v.perfis ? v.perfis.nome : (v.motorista_nome || 'Sem motorista'), 'viagens', v.valor_motorista);
+    for (const a of avs || []) somar(a.perfis ? a.perfis.nome : 'Sem motorista', 'avulsas', a.valor_motorista);
+    const linhas = Object.entries(por).sort().map(([nome, x]) => [nome, x.viagens, x.avulsas,
+      x.semValor ? x.semValor + ' sem valor' : '', Number(x.valorViagens + x.valorAvulsas)]);
+    const total = tabela(rel, 'Resumo por motorista', ['Motorista', 'Viagens', 'Avulsas', 'Atenção', 'A pagar'], linhas);
+    if (linhas.some((l) => l[3])) {
+      const p = document.createElement('p'); p.className = 'pequeno';
+      p.textContent = 'Atenção: há viagens sem "valor a pagar ao motorista". Preencha o valor no roteiro (vale para as próximas viagens).';
+      rel.append(p);
+    }
+    resumoFinal(rel, [['TOTAL A PAGAR', total]]);
+  }
+  $('cImprimir').hidden = false;
+}
+
+// Desenha uma tabela. A última coluna é o valor (somado no rodapé). Devolve o total.
+function tabela(onde, titulo, colunas, linhas) {
+  const h = document.createElement('h3'); h.textContent = titulo; onde.append(h);
+  if (!linhas.length) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = 'Nada neste mês.'; onde.append(p); return 0; }
+  const caixa = document.createElement('div'); caixa.className = 'tabela-rolar';
+  const t = document.createElement('table');
+  const cab = t.insertRow();
+  colunas.forEach((c, i) => { const th = document.createElement('th'); th.textContent = c; if (i === colunas.length - 1) th.className = 'num'; cab.append(th); });
+  let total = 0;
+  for (const l of linhas) {
+    const r = t.insertRow();
+    l.forEach((v, i) => {
+      const td = r.insertCell();
+      if (i === l.length - 1) { td.className = 'num'; td.textContent = reais(v); total += v; } else td.textContent = v;
+    });
+  }
+  const r = t.insertRow(); r.className = 'total';
+  const c1 = r.insertCell(); c1.colSpan = colunas.length - 1; c1.textContent = 'Total';
+  const c2 = r.insertCell(); c2.className = 'num'; c2.textContent = reais(total);
+  caixa.append(t); onde.append(caixa);
+  return total;
+}
+
+function resumoFinal(onde, itens) {
+  const d = document.createElement('div'); d.style.cssText = 'margin-top:12px;padding:10px;background:var(--menta);border-radius:12px';
+  for (const [rotulo, valor] of itens) {
+    const l = document.createElement('div'); l.style.cssText = 'display:flex;justify-content:space-between;font-weight:' + (rotulo.startsWith('TOTAL') ? '700' : '400');
+    l.innerHTML = '<span></span><span></span>'; l.children[0].textContent = rotulo; l.children[1].textContent = reais(valor);
+    d.append(l);
+  }
+  onde.append(d);
+}
