@@ -45,6 +45,21 @@
     #aviso{margin-top:14px;font-size:14px;min-height:20px}
     #aviso.erro{color:var(--erro)} #aviso.ok{color:var(--teal)}
     #painel{display:none}
+    [hidden]{display:none!important} /* garante que o que está escondido fica escondido */
+    /* CARTÕES do painel (foto, carro, motoristas). */
+    .bloco{border:1px solid var(--linha);border-radius:16px;padding:14px;margin-top:14px}
+    .bloco h2{font-family:"Sora",sans-serif;font-size:16px;margin:0 0 8px}
+    .topo{display:flex;align-items:center;gap:12px}
+    .topo h1{margin:0}
+    /* Foto redonda da pessoa (ou as iniciais, se ainda não tem foto). */
+    .avatar{width:56px;height:56px;border-radius:50%;object-fit:cover;background:var(--menta);color:var(--verde);
+      display:grid;place-items:center;font-family:"Sora",sans-serif;font-weight:700;flex:none}
+    .foto-carro{width:100%;border-radius:12px;display:block;margin-bottom:8px;background:var(--creme)}
+    .linha-mot{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--linha)}
+    .linha-mot:first-of-type{border-top:0}
+    .pequeno{font-size:13px;color:var(--suave)}
+    .botao2{background:#fff;color:var(--teal);border:1.5px solid var(--teal);margin-top:10px}
+    input[type=file]{padding:8px;font-size:14px}
   </style>
 </head>
 <body>
@@ -65,10 +80,46 @@
       <div id="aviso" role="status"></div>
     </form>
 
-    <!-- PAINEL que aparece depois do login (por enquanto só mostra quem entrou). -->
+    <!-- PAINEL que aparece depois do login. -->
     <section id="painel">
-      <h1>Olá, <span id="nome"></span>!</h1>
-      <p class="sub" id="papel"></p>
+      <div class="topo">
+        <div id="avatar" class="avatar"></div>
+        <div><h1>Olá, <span id="nome"></span>!</h1><p class="sub" id="papel" style="margin:0"></p></div>
+      </div>
+
+      <!-- FOTO DA PESSOA: aparece só enquanto a pessoa não mandou a foto. -->
+      <div class="bloco" id="blocoFoto" hidden>
+        <h2>Envie sua foto</h2>
+        <p class="pequeno">Pode ser uma foto da galeria do celular. Ela aparece para o gestor da cooperativa.</p>
+        <!-- accept="image/*" deixa escolher só imagens (da galeria ou da câmera). -->
+        <input id="arquivoFoto" type="file" accept="image/*">
+        <button id="enviarFoto" type="button">Enviar foto</button>
+      </div>
+
+      <!-- MEU CARRO: só para o motorista. -->
+      <div class="bloco" id="blocoCarro" hidden>
+        <h2>Meu carro</h2>
+        <img id="carroFoto" class="foto-carro" alt="Foto do modelo do carro" hidden>
+        <div id="carroTexto"></div>
+        <button id="abrirAlterar" class="botao2" type="button">Alterar carro</button>
+        <!-- Formulário para trocar de carro (fica escondido até tocar em "Alterar carro"). -->
+        <div id="formCarro" hidden>
+          <label for="cModelo">Marca e modelo (ex.: Fiat Cronos 1.3)</label><input id="cModelo">
+          <label for="cPlaca">Placa</label><input id="cPlaca" maxlength="8" style="text-transform:uppercase">
+          <label for="cLugares">Lugares para passageiros</label><input id="cLugares" type="number" min="1" max="20">
+          <label for="cFotoCarro">Foto do carro</label><input id="cFotoCarro" type="file" accept="image/*">
+          <label for="cFotoDoc">Foto do documento do carro (CRLV)</label><input id="cFotoDoc" type="file" accept="image/*">
+          <button id="salvarCarro" type="button">Salvar carro</button>
+        </div>
+      </div>
+
+      <!-- MOTORISTAS: só para o gestor. -->
+      <div class="bloco" id="blocoMotoristas" hidden>
+        <h2>Motoristas</h2>
+        <div id="listaMotoristas"></div>
+      </div>
+
+      <div id="aviso2" class="pequeno" role="status" style="margin-top:10px"></div>
       <button id="sair" type="button">Sair</button>
     </section>
   </main>
@@ -146,25 +197,178 @@
       return 'Não deu certo: ' + msg;
     }
 
-    // 7) Depois do login: busca o perfil da pessoa na tabela "perfis" e mostra na tela.
+    // 7) Depois do login: busca o perfil da pessoa e monta o painel certo (gestor ou motorista).
+    let eu = null;      // quem está logado (id)
+    let perfil = null;  // nome, papel, foto
+    let carro = null;   // carro do motorista
+
     async function mostrarPainel() {
       const { data: usuario } = await banco.auth.getUser();
-      const { data: perfil } = await banco.from('perfis').select('nome, papel').eq('id', usuario.user.id).maybeSingle();
+      eu = usuario.user.id;
+      const r = await banco.from('perfis').select('nome, papel, foto').eq('id', eu).maybeSingle();
+      perfil = r.data;
       $('formulario').style.display = 'none';
       $('painel').style.display = 'block';
-      // Se ainda não tem perfil, mostra o CPF (os 11 números antes do @).
-      $('nome').textContent = perfil ? perfil.nome : usuario.user.email.split('@')[0].replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
-      $('papel').textContent = perfil
-        ? 'Você entrou como ' + perfil.papel + '.'
-        : 'Login funcionando! Falta a cooperativa ligar seu CPF a um perfil (gestor ou motorista).';
+      if (!perfil) {
+        // Se ainda não tem perfil, mostra o CPF (os 11 números antes do @).
+        $('nome').textContent = usuario.user.email.split('@')[0].replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+        $('papel').textContent = 'Login funcionando! Falta a cooperativa ligar seu CPF a um perfil (gestor ou motorista).';
+        return;
+      }
+      $('nome').textContent = perfil.nome.split(' ')[0];   // só o primeiro nome
+      $('papel').textContent = 'Você entrou como ' + perfil.papel + '.';
+      await mostrarAvatar($('avatar'), perfil.foto, perfil.nome);
+      $('blocoFoto').hidden = !!perfil.foto;               // !! transforma em verdadeiro/falso
+      if (perfil.papel === 'motorista') await mostrarCarro();
+      if (perfil.papel === 'gestor') await mostrarMotoristas();
+    }
+
+    // 7a) Mostra a foto redonda. As fotos ficam num "armário" privado, então
+    //     pedimos um link temporário (vale 1 hora) para poder exibir.
+    async function linkDaFoto(caminho) {
+      if (!caminho) return null;
+      const { data } = await banco.storage.from('rota').createSignedUrl(caminho, 3600);
+      return data ? data.signedUrl : null;
+    }
+    async function mostrarAvatar(lugar, caminho, nome) {
+      const link = await linkDaFoto(caminho);
+      if (link) {
+        lugar.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = link; img.className = 'avatar'; img.alt = nome;
+        lugar.replaceWith(img); img.id = lugar.id;
+      } else {
+        // Sem foto: mostra as iniciais (ex.: Jean Lucas -> JL).
+        lugar.textContent = nome.split(' ').filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
+      }
+    }
+
+    // 7b) Diminui a foto antes de enviar (fotos de celular são enormes).
+    //     Desenha num "canvas" com no máximo 1000 pixels e salva em JPEG.
+    async function diminuir(arquivo) {
+      const img = await createImageBitmap(arquivo);
+      const escala = Math.min(1, 1000 / Math.max(img.width, img.height));
+      const tela = document.createElement('canvas');
+      tela.width = Math.round(img.width * escala); tela.height = Math.round(img.height * escala);
+      tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+      return new Promise(ok => tela.toBlob(ok, 'image/jpeg', 0.82));
+    }
+
+    // 7c) Envia uma foto para a pasta da pessoa no armário. "upsert" = substitui se já existir.
+    async function enviar(arquivo, nomeArquivo) {
+      const caminho = eu + '/' + nomeArquivo;
+      const { error } = await banco.storage.from('rota').upload(caminho, await diminuir(arquivo),
+        { upsert: true, contentType: 'image/jpeg' });
+      if (error) throw error;
+      return caminho;
+    }
+
+    // 7d) Botão "Enviar foto" da pessoa.
+    $('enviarFoto').onclick = async () => {
+      const arquivo = $('arquivoFoto').files[0];
+      if (!arquivo) { $('aviso2').textContent = 'Escolha uma foto primeiro.'; return; }
+      $('aviso2').textContent = 'Enviando...';
+      try {
+        const caminho = await enviar(arquivo, 'foto.jpg');
+        await banco.from('perfis').update({ foto: caminho }).eq('id', eu);
+        $('aviso2').textContent = 'Foto salva!';
+        mostrarPainel();
+      } catch (e) { $('aviso2').textContent = 'Não deu certo: ' + e.message; }
+    };
+
+    // 7e) MEU CARRO (motorista): foto da internet + dados + botão Alterar.
+    async function mostrarCarro() {
+      const r = await banco.from('carros').select('*').eq('motorista_id', eu).maybeSingle();
+      carro = r.data;
+      $('blocoCarro').hidden = false;
+      if (!carro) {
+        $('carroTexto').textContent = 'Nenhum carro ligado a você ainda. Fale com o gestor.';
+        $('abrirAlterar').hidden = true;
+        return;
+      }
+      $('carroFoto').hidden = !carro.foto_internet;
+      if (carro.foto_internet) $('carroFoto').src = carro.foto_internet;
+      $('carroTexto').innerHTML = '';
+      const t = document.createElement('div');
+      t.textContent = carro.modelo + ' · placa ' + carro.placa + ' · ' + carro.lugares + ' passageiros';
+      $('carroTexto').append(t);
+      const d = document.createElement('div'); d.className = 'pequeno';
+      d.textContent = 'Foto do carro: ' + (carro.foto_carro ? 'enviada' : 'falta') +
+                      ' · Documento: ' + (carro.foto_documento ? 'enviado' : 'falta');
+      $('carroTexto').append(d);
+    }
+
+    $('abrirAlterar').onclick = () => {
+      $('formCarro').hidden = !$('formCarro').hidden;
+      $('cModelo').value = carro.modelo || ''; $('cPlaca').value = carro.placa || ''; $('cLugares').value = carro.lugares || 4;
+    };
+
+    // 7f) Procura uma foto do modelo na Wikipédia (grátis). Usa as 2 primeiras palavras: "Fiat Cronos".
+    async function fotoDaInternet(modelo) {
+      const busca = modelo.split(' ').slice(0, 2).join(' ');
+      const url = 'https://pt.wikipedia.org/w/api.php?action=query&generator=search&gsrlimit=1&prop=pageimages' +
+                  '&piprop=thumbnail&pithumbsize=640&format=json&origin=*&gsrsearch=' + encodeURIComponent(busca);
+      try {
+        const j = await (await fetch(url)).json();
+        const pagina = j.query && Object.values(j.query.pages)[0];
+        return pagina && pagina.thumbnail ? pagina.thumbnail.source.split('?')[0] : null;
+      } catch (e) { return null; }
+    }
+
+    // 7g) Salvar o carro novo: envia as fotos, busca a foto da internet e atualiza o banco.
+    $('salvarCarro').onclick = async () => {
+      $('aviso2').textContent = 'Salvando...';
+      try {
+        const mudou = { modelo: $('cModelo').value.trim(), placa: $('cPlaca').value.trim().toUpperCase(),
+                        lugares: Number($('cLugares').value) || 4 };
+        if (!mudou.modelo || !mudou.placa) { $('aviso2').textContent = 'Preencha modelo e placa.'; return; }
+        if (mudou.modelo !== carro.modelo) mudou.foto_internet = await fotoDaInternet(mudou.modelo);
+        if ($('cFotoCarro').files[0]) mudou.foto_carro = await enviar($('cFotoCarro').files[0], 'carro.jpg');
+        if ($('cFotoDoc').files[0]) mudou.foto_documento = await enviar($('cFotoDoc').files[0], 'documento-carro.jpg');
+        const { error } = await banco.from('carros').update(mudou).eq('id', carro.id);
+        if (error) throw error;
+        $('formCarro').hidden = true;
+        $('aviso2').textContent = 'Carro salvo!';
+        mostrarCarro();
+      } catch (e) { $('aviso2').textContent = 'Não deu certo: ' + e.message; }
+    };
+
+    // 7h) MOTORISTAS (gestor): lista quem já entrou e quem ainda falta criar a conta.
+    async function mostrarMotoristas() {
+      $('blocoMotoristas').hidden = false;
+      const lista = $('listaMotoristas'); lista.innerHTML = '';
+      const { data: mots } = await banco.from('perfis').select('id, nome, telefone, foto').eq('papel', 'motorista').order('nome');
+      const { data: carros } = await banco.from('carros').select('motorista_id, modelo, placa, foto_internet');
+      const { data: pendentes } = await banco.from('pre_cadastros').select('nome, papel').is('usado_em', null);
+      for (const m of (mots || [])) {
+        const c = (carros || []).find(x => x.motorista_id === m.id);
+        const linha = document.createElement('div'); linha.className = 'linha-mot';
+        const av = document.createElement('div'); av.className = 'avatar'; av.id = 'av-' + m.id;
+        const txt = document.createElement('div');
+        txt.innerHTML = '<strong></strong><div class="pequeno"></div>';
+        txt.querySelector('strong').textContent = m.nome + (m.foto ? '' : ' (sem foto)');
+        txt.querySelector('.pequeno').textContent = c ? c.modelo + ' · ' + c.placa : 'sem carro';
+        linha.append(av, txt);
+        if (c && c.foto_internet) {
+          const ic = document.createElement('img'); ic.src = c.foto_internet; ic.alt = c.modelo;
+          ic.style.cssText = 'width:72px;height:48px;object-fit:cover;border-radius:8px;margin-left:auto';
+          linha.append(ic);
+        }
+        lista.append(linha);
+        mostrarAvatar(av, m.foto, m.nome);
+      }
+      for (const p of (pendentes || [])) {
+        const d = document.createElement('div'); d.className = 'linha-mot pequeno';
+        d.textContent = p.nome + ' (' + p.papel + '): ainda não criou a conta';
+        lista.append(d);
+      }
+      if (!lista.children.length) lista.textContent = 'Nenhum motorista ainda.';
     }
 
     // 8) Botão Sair.
     $('sair').onclick = async () => {
       await banco.auth.signOut();
-      $('painel').style.display = 'none';
-      $('formulario').style.display = 'block';
-      avisar('Você saiu.', 'ok');
+      location.reload(); // recarrega a página limpa
     };
 
     // 9) Se a pessoa já tinha entrado antes, vai direto para o painel.
