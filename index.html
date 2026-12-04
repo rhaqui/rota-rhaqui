@@ -256,7 +256,7 @@
       $('papel').textContent = 'Você entrou como ' + perfil.papel + '.';
       await mostrarAvatar($('avatar'), perfil.foto, perfil.nome);
       $('blocoFoto').hidden = !!perfil.foto;               // !! transforma em verdadeiro/falso
-      if (perfil.papel === 'motorista') { mostrarStatus(); iniciarMinhasViagens(); await mostrarCarro(); }
+      if (perfil.papel === 'motorista') { await mostrarCarro(); await iniciarAppMotorista(); }   // app do motorista: motorista.js
       if (perfil.papel === 'gestor') {
         document.body.classList.add('gestor');   // tela larga no computador
         await iniciarViagensGestor(); await iniciarContas(); iniciarCadastros(perfil.cooperativa_id);
@@ -443,5 +443,6 @@
   <script src="viagens.js?v=tabelas"></script>
   <script src="contas.js?v=tabelas"></script>
   <script src="cadastros.js?v=tabelas"></script>
+  <script src="motorista.js?v=app1"></script>
 </body>
 </html>
