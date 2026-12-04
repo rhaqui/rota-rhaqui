@@ -172,75 +172,119 @@ const RECEITAS = {
   },
 };
 
+// ---------- COLUNAS DE CADA TABELA ----------
+// Cada coluna: [título, função que pega o valor da linha]. "foto:" no começo vira imagem.
+const simNao = (v) => (v === false ? 'Não' : 'Sim');
+const COLUNAS = {
+  empresas: [['Empresa', (e) => e.nome], ['CNPJ', (e) => e.cnpj], ['Contato', (e) => e.contato],
+    ['Avulsa: empresa paga', (e) => (e.avulsa_pct_empresa == null ? 50 : e.avulsa_pct_empresa) + '%']],
+  roteiros: [['Empresa', (r) => r.empresas && r.empresas.nome], ['Cidade', (r) => r.destino], ['Apanha', (r) => hora(r.apanha)],
+    ['Retorno', (r) => hora(r.retorno)], ['Dias', (r) => r.dias], ['Receber', (r) => dinheiro(r.valor)],
+    ['Pagar motorista', (r) => dinheiro(r.valor_motorista)],
+    ['Sobra', (r) => (r.valor != null && r.valor_motorista != null ? dinheiro(r.valor - r.valor_motorista) : '')], ['Ativo', (r) => simNao(r.ativo)]],
+  passageiros: [['Nome', (p) => p.nome], ['Empresa', (p) => p.empresas && p.empresas.nome],
+    ['Roteiro', (p) => (p.roteiros ? p.roteiros.destino + ' ' + hora(p.roteiros.apanha) : '')], ['Endereço', (p) => p.endereco],
+    ['Telefone', (p) => p.telefone], ['Ativo', (p) => simNao(p.ativo)]],
+  carros: [['', (c) => 'foto:' + (c.foto_internet || '')], ['Modelo', (c) => c.modelo], ['Placa', (c) => c.placa], ['Lugares', (c) => c.lugares],
+    ['Motorista', (c) => (c.perfis ? c.perfis.nome : '')], ['Licenciamento', (c) => vencimento('', c.vence_licenciamento).replace(': sem data', 'sem data')],
+    ['Seguro', (c) => vencimento('', c.vence_seguro).replace(': sem data', 'sem data')]],
+  motoristas: [['Nome', (m) => m.nome], ['Status', (m) => STATUS_MOT[m.status]], ['Telefone', (m) => m.telefone],
+    ['CNH', (m) => vencimento('', m.cnh_vence).replace(': sem data', 'sem data')]],
+  avulsas: [['Data', (a) => dataBR(a.data)], ['Hora', (a) => hora(a.hora)], ['Passageiro', (a) => a.passageiro_nome || 'cadastrado'],
+    ['Empresa', (a) => a.empresas && a.empresas.nome], ['Trajeto', (a) => (a.origem || '?') + ' → ' + (a.destino || '?')],
+    ['Total', (a) => dinheiro(a.valor_total)], ['Empresa paga', (a) => dinheiro(a.valor_empresa) + ' (' + a.pct_empresa + '%)'],
+    ['Passageiro paga', (a) => dinheiro(a.valor_passageiro) + (a.passageiro_pagou ? ' ✔' : '')],
+    ['Motorista', (a) => a.perfis && a.perfis.nome], ['Pagar motorista', (a) => dinheiro(a.valor_motorista)], ['Situação', (a) => a.status]],
+  cidades: [['Cidade', (c) => c.nome], ['Km de Salvador', (c) => c.distancia_km], ['Observação', (c) => c.obs]],
+  convites: [['Nome', (p) => p.nome], ['CPF', (p) => cpfBonito(p.cpf)], ['Telefone', (p) => p.telefone], ['Carro', (p) => p.placa],
+    ['CNH', (p) => dataBR(p.cnh_vence)], ['Situação', () => 'ainda não criou a conta']],
+};
+
 // ---------- DESENHAR A TELA ----------
 function iniciarCadastros(coopId) {
   COOP = coopId;
-  // Estilos só desta tela (abas em forma de pílula, como no site).
-  const css = document.createElement('style');
-  css.textContent =
-    '.abas{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}' +
-    '.abas button{width:auto;margin:0;padding:7px 12px;font-size:12px;background:#fff;color:var(--teal);border:1.5px solid var(--teal)}' +
-    '.abas button.ativa{background:var(--teal);color:#fff}' +
-    '.item{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--linha)}' +
-    '.item img{width:64px;height:44px;object-fit:cover;border-radius:8px;flex:none}' +
-    '.item .txt{flex:1;min-width:0}.item .txt div{font-size:13px;color:var(--suave)}' +
-    '.item button{width:auto;margin:0;padding:6px 12px;font-size:12px;background:#fff;color:var(--teal);border:1.5px solid var(--teal)}' +
-    '.formcad{background:var(--creme);border-radius:12px;padding:12px;margin-bottom:10px}' +
-    '.formcad .botoes{display:flex;gap:8px}.formcad .botoes button{margin-top:12px}' +
-    '.formcad .cinza{background:#fff;color:var(--suave);border:1px solid var(--linha)}' +
-    '.formcad .perigo{background:#fff;color:var(--erro);border:1px solid var(--erro)}' +
-    '.marcar{display:flex;align-items:center;gap:8px}.marcar input{width:auto}' +
-    'select{width:100%;padding:12px 14px;border:1px solid var(--linha);border-radius:12px;font:inherit;font-size:16px;background:#fff}';
-  document.head.append(css);
-
-  const bloco = $('blocoCadastros');
-  bloco.hidden = false;
-  const abas = bloco.querySelector('.abas');
-  abas.innerHTML = '';
-  for (const nome of Object.keys(RECEITAS)) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.textContent = RECEITAS[nome].titulo; b.dataset.nome = nome;
-    b.onclick = () => abrirCadastro(nome);
-    abas.append(b);
+  if (!$('estiloCad')) {
+    const css = document.createElement('style'); css.id = 'estiloCad';
+    css.textContent =
+      '.barra{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}' +
+      '.barra select,.barra input{width:auto;flex:1 1 180px;padding:9px 12px;font-size:14px}' +
+      '.barra button{width:auto;margin:0;padding:9px 16px;font-size:13px}' +
+      '.rolar{overflow-x:auto;border:1px solid var(--linha);border-radius:12px}' +
+      'table.grade{width:100%;border-collapse:collapse;font-size:13px;background:#fff}' +
+      'table.grade th{background:var(--creme);text-align:left;padding:8px 10px;font-weight:700;white-space:nowrap;position:sticky;top:0}' +
+      'table.grade td{padding:8px 10px;border-top:1px solid var(--linha);vertical-align:middle}' +
+      'table.grade tr.clica{cursor:pointer}table.grade tr.clica:hover td{background:#eef7f4}' +
+      'table.grade img{width:56px;height:36px;object-fit:cover;border-radius:6px;display:block}' +
+      'table.grade select{padding:6px 8px;font-size:13px;width:auto;min-width:150px}' +
+      '.formcad{background:var(--creme);border-radius:12px;padding:12px;margin-bottom:10px}' +
+      '.formcad .grade-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 14px}' +
+      '.formcad .botoes{display:flex;gap:8px}.formcad .botoes button{margin-top:12px;width:auto;padding:10px 18px}' +
+      '.formcad .cinza{background:#fff;color:var(--suave);border:1px solid var(--linha)}' +
+      '.formcad .perigo{background:#fff;color:var(--erro);border:1px solid var(--erro)}' +
+      '.marcar{display:flex;align-items:center;gap:8px;margin-top:30px}.marcar input{width:auto}' +
+      'select{width:100%;padding:12px 14px;border:1px solid var(--linha);border-radius:12px;font:inherit;font-size:16px;background:#fff}';
+    document.head.append(css);
   }
+  const bloco = $('blocoCadastros');
+  // Uma lista para escolher o cadastro + um botão "Novo" (em vez de muitos botões).
+  const abas = bloco.querySelector('.abas');
+  abas.className = 'abas barra';
+  abas.innerHTML = '<select id="qualCadastro"></select><input id="buscaCad" type="search" placeholder="Buscar..."><button type="button" id="novoCad">+ Novo</button>';
+  for (const nome of Object.keys(RECEITAS)) $('qualCadastro').append(new Option(RECEITAS[nome].titulo, nome));
+  $('qualCadastro').onchange = () => abrirCadastro($('qualCadastro').value);
+  $('buscaCad').oninput = filtrarTabela;
   abrirCadastro('empresas');
 }
 
-// Abre um cadastro: busca as linhas no banco e mostra a lista.
+// Esconde as linhas que não têm o texto buscado.
+function filtrarTabela() {
+  const t = $('buscaCad').value.toLowerCase();
+  document.querySelectorAll('#areaCadastro table.grade tbody tr').forEach((tr) => {
+    tr.hidden = t && !tr.textContent.toLowerCase().includes(t);
+  });
+}
+
+// Desenha uma tabela (usada também em Viagens). celula pode devolver texto, "foto:link" ou um elemento.
+function desenharTabela(onde, titulos, linhas, celula, aoClicar) {
+  const caixa = document.createElement('div'); caixa.className = 'rolar';
+  const t = document.createElement('table'); t.className = 'grade';
+  const th = t.createTHead().insertRow();
+  titulos.forEach((x) => { const c = document.createElement('th'); c.textContent = x; th.append(c); });
+  const corpo = t.createTBody();
+  for (const linha of linhas) {
+    const tr = corpo.insertRow();
+    if (aoClicar) { tr.className = 'clica'; tr.onclick = (e) => { if (!e.target.closest('select,button,a')) aoClicar(linha); }; }
+    titulos.forEach((x, i) => {
+      const td = tr.insertCell(); const v = celula(linha, i);
+      if (v instanceof Node) td.append(v);
+      else if (typeof v === 'string' && v.startsWith('foto:')) { if (v.length > 5) { const im = document.createElement('img'); im.src = v.slice(5); im.alt = ''; td.append(im); } }
+      else td.textContent = v == null ? '' : v;
+    });
+  }
+  caixa.append(t); onde.append(caixa);
+  return t;
+}
+
+// Abre um cadastro: busca as linhas no banco e mostra a tabela. Clicar numa linha abre para editar.
 async function abrirCadastro(nome) {
   const rc = RECEITAS[nome];
-  document.querySelectorAll('#blocoCadastros .abas button').forEach((b) => b.classList.toggle('ativa', b.dataset.nome === nome));
+  $('qualCadastro').value = nome; $('buscaCad').value = '';
+  $('novoCad').hidden = !!rc.semNovo;
   const area = $('areaCadastro');
   area.innerHTML = '<p class="pequeno">Carregando...</p>';
-
   let q = banco.from(rc.tabela).select(rc.select || '*').order(rc.ordem);
   if (rc.filtro) q = rc.filtro(q);
   const { data, error } = await q;
   area.innerHTML = '';
   if (error) { area.textContent = 'Não deu certo: ' + error.message; return; }
-
-  if (rc.aviso) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = rc.aviso; area.append(p); }
   const formLugar = document.createElement('div'); area.append(formLugar);
-  if (!rc.semNovo) {
-    const novo = document.createElement('button');
-    novo.type = 'button'; novo.textContent = '+ Adicionar'; novo.style.marginTop = '0';
-    novo.onclick = () => abrirFormulario(nome, null, formLugar);
-    area.append(novo);
-  }
-  if (!data.length) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = 'Nada cadastrado ainda.'; area.append(p); }
-
-  for (const linha of data) {
-    const item = document.createElement('div'); item.className = 'item';
-    if (rc.foto && rc.foto(linha)) { const im = document.createElement('img'); im.src = rc.foto(linha); im.alt = ''; item.append(im); }
-    const txt = document.createElement('div'); txt.className = 'txt';
-    rc.resumo(linha).forEach((t, i) => {
-      const el = document.createElement(i === 0 ? 'strong' : 'div'); el.textContent = t; txt.append(el);
-    });
-    const ed = document.createElement('button'); ed.type = 'button'; ed.textContent = 'Editar';
-    ed.onclick = () => { abrirFormulario(nome, linha, formLugar); formLugar.scrollIntoView({ behavior: 'smooth' }); };
-    item.append(txt, ed);
-    area.append(item);
-  }
+  $('novoCad').onclick = () => abrirFormulario(nome, null, formLugar);
+  if (rc.aviso) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = rc.aviso; area.append(p); }
+  if (!data.length) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = 'Nada cadastrado ainda. Toque em "+ Novo".'; area.append(p); return; }
+  const cols = COLUNAS[nome];
+  desenharTabela(area, cols.map((c) => c[0]), data, (linha, i) => cols[i][1](linha),
+    (linha) => { abrirFormulario(nome, linha, formLugar); formLugar.scrollIntoView({ behavior: 'smooth' }); });
+  const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = data.length + ' registro(s). Clique numa linha para editar.'; area.append(p);
 }
 
 // Formulário para adicionar (linha = null) ou editar (linha = a linha escolhida).
@@ -252,6 +296,7 @@ async function abrirFormulario(nome, linha, lugar) {
   const h = document.createElement('strong'); h.textContent = (linha ? 'Editar ' : 'Novo: ') + rc.titulo.toLowerCase(); f.append(h);
 
   const entradas = {};
+  const grade = document.createElement('div'); grade.className = 'grade-form'; f.append(grade);
   for (const c of rc.campos) {
     const id = 'cad_' + c.n;
     let el;
@@ -273,9 +318,10 @@ async function abrirFormulario(nome, linha, lugar) {
     else if (valor != null) el.value = valor;
 
     if (c.tipo === 'marcar') {
-      const w = document.createElement('label'); w.className = 'marcar'; w.append(el, document.createTextNode(c.r)); f.append(w);
+      const w = document.createElement('label'); w.className = 'marcar'; w.append(el, document.createTextNode(c.r)); grade.append(w);
     } else {
-      const l = document.createElement('label'); l.htmlFor = id; l.textContent = c.r + (c.obr ? ' *' : ''); f.append(l, el);
+      const caixa = document.createElement('div');
+      const l = document.createElement('label'); l.htmlFor = id; l.textContent = c.r + (c.obr ? ' *' : ''); caixa.append(l, el); grade.append(caixa);
     }
     entradas[c.n] = el;
   }
