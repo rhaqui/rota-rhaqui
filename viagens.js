@@ -49,8 +49,8 @@ async function iniciarViagensGestor() {
   const bloco = novoBloco('blocoViagens', 'Viagens do dia', $('blocoCadastros'));
   if (!bloco.querySelector('#vDia')) {
     const topo = document.createElement('div');
-    topo.innerHTML = '<label for="vDia">Dia</label><input id="vDia" type="date">' +
-      '<button type="button" id="vGerar">Gerar viagens do dia pelos roteiros</button>' +
+    topo.innerHTML = '<div class="barra"><input id="vDia" type="date" aria-label="Dia">' +
+      '<button type="button" id="vGerar">Gerar viagens pelos roteiros</button></div>' +
       '<p class="pequeno" id="vMsg"></p><div id="vLista"></div>';
     bloco.append(topo);
     $('vDia').value = hojeISO();
@@ -80,45 +80,43 @@ async function listarViagensDoDia() {
   lista.innerHTML = '';
   if (!viagens.length) { lista.innerHTML = '<p class="pequeno">Nenhuma viagem nesse dia. Toque em "Gerar viagens do dia".</p>'; return; }
 
+  // Uma TABELA: cada linha é uma viagem. Motorista se escolhe na própria linha.
   let totalReceber = 0, totalPagar = 0;
-  for (const v of viagens) {
-    totalReceber += Number(v.valor || 0); totalPagar += Number(v.valor_motorista || 0);
-    const d = document.createElement('div'); d.className = 'viagem';
-    const nomes = (v.viagem_passageiros || []).map((p) => (p.passageiros ? p.passageiros.nome : '') +
-      (p.presente === false ? ' (faltou)' : p.assinado_em ? ' ✔' : '')).join(', ') || v.passageiros_texto || 'sem passageiros';
-    d.innerHTML = '<div class="cab"><strong></strong><span class="pequeno"></span></div><div class="pequeno"></div><div class="pequeno"></div>';
-    d.querySelector('strong').textContent = horaDe(v.saida_prevista) + ' · ' + (v.descricao || '') + ' (' + v.sentido + ')';
-    d.querySelector('.cab span').textContent = STATUS_VIAGEM[v.status] || '';
-    d.querySelectorAll('div.pequeno')[0].textContent = 'Passageiros: ' + nomes;
-    d.querySelectorAll('div.pequeno')[1].textContent = 'Receber ' + reais(v.valor) + ' · Pagar motorista ' + reais(v.valor_motorista);
-
-    // Escolher o motorista: ao trocar, grava o motorista e o carro dele.
-    const sel = document.createElement('select');
-    sel.append(new Option(v.motorista_nome ? 'Motorista: ' + v.motorista_nome : 'Escolha o motorista...', ''));
-    for (const m of mots || []) {
-      const st = { disponivel: '🟢', descansando: '😴', manutencao: '🔧', em_rota: '🚐' }[m.status] || '';
-      sel.append(new Option(st + ' ' + m.nome, m.id));
-    }
-    sel.value = v.motorista_id || '';
-    sel.onchange = async () => {
-      const carro = (carros || []).find((c) => c.motorista_id === sel.value);
-      const { error: e } = await banco.from('viagens').update({ motorista_id: sel.value || null, carro_id: carro ? carro.id : null }).eq('id', v.id);
-      $('vMsg').textContent = e ? 'Não deu certo: ' + e.message : 'Motorista salvo.';
-    };
-    d.append(sel);
-
-    // Cancelar = apagar a viagem (só se ainda não começou).
-    if (v.status === 0) {
-      const ap = document.createElement('button'); ap.type = 'button'; ap.className = 'mini perigo'; ap.textContent = 'Cancelar viagem';
-      ap.onclick = async () => {
-        if (!confirm('Cancelar esta viagem? Ela some da lista e da prestação de contas.')) return;
-        await banco.from('viagens').delete().eq('id', v.id);
-        listarViagensDoDia();
+  const ICONE = { disponivel: '🟢', descansando: '😴', manutencao: '🔧', em_rota: '🚐' };
+  const colunas = ['Hora', 'Itinerário', 'Sentido', 'Passageiros', 'Motorista', 'Receber', 'Pagar', 'Status', ''];
+  desenharTabela(lista, colunas, viagens, (v, i) => {
+    if (i === 0) { totalReceber += Number(v.valor || 0); totalPagar += Number(v.valor_motorista || 0); return horaDe(v.saida_prevista); }
+    if (i === 1) return v.descricao || '';
+    if (i === 2) return v.sentido;
+    if (i === 3) return (v.viagem_passageiros || []).map((p) => (p.passageiros ? p.passageiros.nome : '') +
+      (p.presente === false ? ' (faltou)' : p.assinado_em ? ' ✔' : '')).join(', ') || v.passageiros_texto || '—';
+    if (i === 4) {
+      // Escolher o motorista: ao trocar, grava o motorista e o carro dele.
+      const sel = document.createElement('select');
+      sel.append(new Option(v.motorista_nome || 'Escolher...', ''));
+      for (const m of mots || []) sel.append(new Option((ICONE[m.status] || '') + ' ' + m.nome, m.id));
+      sel.value = v.motorista_id || '';
+      sel.onchange = async () => {
+        const carro = (carros || []).find((c) => c.motorista_id === sel.value);
+        const { error: e } = await banco.from('viagens').update({ motorista_id: sel.value || null, carro_id: carro ? carro.id : null }).eq('id', v.id);
+        $('vMsg').textContent = e ? 'Não deu certo: ' + e.message : 'Motorista salvo.';
       };
-      d.append(ap);
+      return sel;
     }
-    lista.append(d);
-  }
+    if (i === 5) return reais(v.valor);
+    if (i === 6) return reais(v.valor_motorista);
+    if (i === 7) return STATUS_VIAGEM[v.status] || '';
+    // Cancelar = apagar a viagem (só se ainda não começou). Fica pequeno, no fim da linha.
+    if (v.status !== 0) return '';
+    const ap = document.createElement('a'); ap.href = '#'; ap.textContent = 'cancelar'; ap.style.color = 'var(--erro)'; ap.style.fontSize = '12px';
+    ap.onclick = async (ev) => {
+      ev.preventDefault();
+      if (!confirm('Cancelar esta viagem? Ela some da lista e da prestação de contas.')) return;
+      await banco.from('viagens').delete().eq('id', v.id);
+      listarViagensDoDia();
+    };
+    return ap;
+  });
   const t = document.createElement('p'); t.className = 'pequeno'; t.style.fontWeight = '700';
   t.textContent = viagens.length + ' viagens · Receber ' + reais(totalReceber) + ' · Pagar motoristas ' + reais(totalPagar);
   lista.append(t);
