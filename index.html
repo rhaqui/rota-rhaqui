@@ -60,6 +60,13 @@
     .pequeno{font-size:13px;color:var(--suave)}
     .botao2{background:#fff;color:var(--teal);border:1.5px solid var(--teal);margin-top:10px}
     input[type=file]{padding:8px;font-size:14px}
+    /* Botões de status do motorista: 2 por linha; o escolhido fica verde cheio. */
+    .status-botoes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .status-botoes button{margin:0;padding:12px 8px;font-size:13px;text-transform:none;letter-spacing:0;
+      background:#fff;color:var(--texto);border:1.5px solid var(--linha);border-radius:14px}
+    .status-botoes button small{display:block;font-weight:400;color:var(--suave);font-size:11px}
+    .status-botoes button.ativo{background:var(--teal);color:#fff;border-color:var(--teal)}
+    .status-botoes button.ativo small{color:#e6f4f1}
   </style>
 </head>
 <body>
@@ -94,6 +101,17 @@
         <!-- accept="image/*" deixa escolher só imagens (da galeria ou da câmera). -->
         <input id="arquivoFoto" type="file" accept="image/*">
         <button id="enviarFoto" type="button">Enviar foto</button>
+      </div>
+
+      <!-- MEU STATUS: só para o motorista. Ele toca no que está fazendo agora. -->
+      <div class="bloco" id="blocoStatus" hidden>
+        <h2>Meu status agora</h2>
+        <div class="status-botoes">
+          <button type="button" data-status="disponivel">🟢 Disponível<small>aguardando próxima viagem</small></button>
+          <button type="button" data-status="em_rota">🚐 Em rota</button>
+          <button type="button" data-status="descansando">😴 Descansando</button>
+          <button type="button" data-status="manutencao">🔧 Veículo em manutenção</button>
+        </div>
       </div>
 
       <!-- MEU CARRO: só para o motorista. -->
@@ -212,7 +230,7 @@
     async function mostrarPainel() {
       const { data: usuario } = await banco.auth.getUser();
       eu = usuario.user.id;
-      const r = await banco.from('perfis').select('nome, papel, foto, cooperativa_id').eq('id', eu).maybeSingle();
+      const r = await banco.from('perfis').select('nome, papel, foto, cooperativa_id, status').eq('id', eu).maybeSingle();
       perfil = r.data;
       $('formulario').style.display = 'none';
       $('painel').style.display = 'block';
@@ -226,7 +244,7 @@
       $('papel').textContent = 'Você entrou como ' + perfil.papel + '.';
       await mostrarAvatar($('avatar'), perfil.foto, perfil.nome);
       $('blocoFoto').hidden = !!perfil.foto;               // !! transforma em verdadeiro/falso
-      if (perfil.papel === 'motorista') await mostrarCarro();
+      if (perfil.papel === 'motorista') { mostrarStatus(); await mostrarCarro(); }
       if (perfil.papel === 'gestor') { iniciarCadastros(perfil.cooperativa_id); await mostrarMotoristas(); }
     }
 
@@ -282,6 +300,21 @@
         mostrarPainel();
       } catch (e) { $('aviso2').textContent = 'Não deu certo: ' + e.message; }
     };
+
+    // 7d2) MEU STATUS (motorista): marca o botão atual e grava quando ele toca em outro.
+    function mostrarStatus() {
+      $('blocoStatus').hidden = false;
+      document.querySelectorAll('.status-botoes button').forEach((b) => {
+        b.classList.toggle('ativo', b.dataset.status === perfil.status);
+        b.onclick = async () => {
+          const { error } = await banco.from('perfis').update({ status: b.dataset.status, status_desde: new Date().toISOString() }).eq('id', eu);
+          if (error) { $('aviso2').textContent = 'Não deu certo: ' + error.message; return; }
+          perfil.status = b.dataset.status;
+          mostrarStatus();
+          $('aviso2').textContent = 'Status atualizado.';
+        };
+      });
+    }
 
     // 7e) MEU CARRO (motorista): foto da internet + dados + botão Alterar.
     async function mostrarCarro() {
@@ -344,7 +377,7 @@
     async function mostrarMotoristas() {
       $('blocoMotoristas').hidden = false;
       const lista = $('listaMotoristas'); lista.innerHTML = '';
-      const { data: mots } = await banco.from('perfis').select('id, nome, telefone, foto').eq('papel', 'motorista').order('nome');
+      const { data: mots } = await banco.from('perfis').select('id, nome, telefone, foto, status').eq('papel', 'motorista').order('nome');
       const { data: carros } = await banco.from('carros').select('motorista_id, modelo, placa, foto_internet');
       const { data: pendentes } = await banco.from('pre_cadastros').select('nome, papel').is('usado_em', null);
       for (const m of (mots || [])) {
@@ -354,7 +387,8 @@
         const txt = document.createElement('div');
         txt.innerHTML = '<strong></strong><div class="pequeno"></div>';
         txt.querySelector('strong').textContent = m.nome + (m.foto ? '' : ' (sem foto)');
-        txt.querySelector('.pequeno').textContent = c ? c.modelo + ' · ' + c.placa : 'sem carro';
+        const STATUS = { disponivel: '🟢 Disponível', descansando: '😴 Descansando', manutencao: '🔧 Em manutenção', em_rota: '🚐 Em rota' };
+        txt.querySelector('.pequeno').textContent = (STATUS[m.status] || '') + ' · ' + (c ? c.modelo + ' · ' + c.placa : 'sem carro');
         linha.append(av, txt);
         if (c && c.foto_internet) {
           const ic = document.createElement('img'); ic.src = c.foto_internet; ic.alt = c.modelo;
