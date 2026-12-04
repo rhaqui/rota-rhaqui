@@ -30,6 +30,12 @@
       background:var(--creme);color:var(--texto);font-family:"Manrope",system-ui,sans-serif}
     /* O "cartão" branco no meio da tela, com cantos arredondados como no site. */
     body.gestor .cartao{max-width:1180px;min-width:0}
+    /* Topo do gestor: logo e nome da cooperativa cliente. Rodapé: "fornecido por RHAqui". */
+    .cliente{display:flex;align-items:center;gap:10px;margin-bottom:14px}.cliente img{height:40px;width:auto}
+    .cliente small{display:block;font:400 12px "Manrope",sans-serif;color:var(--suave);letter-spacing:0}
+    .cliente b{font:700 20px "Sora",sans-serif;color:var(--verde);letter-spacing:0}
+    .fornecido{display:flex;align-items:center;justify-content:center;gap:8px;margin:22px 0 0;font-size:11px;color:var(--suave)}
+    .fornecido img{height:16px;width:auto}
     .rolar{max-width:calc(100vw - 72px)}
     .menu{display:flex;gap:6px;border-bottom:2px solid var(--linha);margin:18px 0 4px;overflow-x:auto}
     .menu button{width:auto;margin:0;background:none;color:var(--suave);border-radius:10px 10px 0 0;padding:10px 16px;font-size:14px;white-space:nowrap;border-bottom:3px solid transparent}
@@ -158,6 +164,7 @@
 
       <div id="aviso2" class="pequeno" role="status" style="margin-top:10px"></div>
       <button id="sair" type="button">Sair</button>
+      <div class="fornecido" id="rodapeRHAqui" hidden><span>Sistema Rota · fornecido por</span><img src="/img/rhaqui_logo_verde.webp" alt="RHAqui"></div>
     </section>
   </main>
 
@@ -259,6 +266,15 @@
       if (perfil.papel === 'motorista') { await mostrarCarro(); await iniciarAppMotorista(); }   // app do motorista: motorista.js
       if (perfil.papel === 'gestor') {
         document.body.classList.add('gestor');   // tela larga no computador
+        // Como no Ponto RHAqui: no topo, a cooperativa cliente; no rodapé, a marca RHAqui.
+        const { data: coop } = await banco.from('cooperativas').select('nome, logo').maybeSingle();
+        if (coop) {
+          const topo = document.querySelector('.cartao > .marca');
+          topo.className = 'marca cliente'; topo.innerHTML = '<img alt=""><div><small>Cooperativa</small><b></b></div>';
+          topo.querySelector('b').textContent = coop.nome;
+          if (coop.logo) { topo.querySelector('img').src = coop.logo; topo.querySelector('img').alt = coop.nome; } else topo.querySelector('img').remove();
+        }
+        $('rodapeRHAqui').hidden = false;
         await iniciarViagensGestor(); await iniciarContas(); iniciarCadastros(perfil.cooperativa_id);
         // Menu: mostra só a tela escolhida. (A lista de motoristas agora fica em Cadastros > Motoristas.)
         const abas = $('menuGestor'); abas.hidden = false;
@@ -443,6 +459,6 @@
   <script src="viagens.js?v=tabelas"></script>
   <script src="contas.js?v=tabelas"></script>
   <script src="cadastros.js?v=tabelas"></script>
-  <script src="motorista.js?v=app2"></script>
+  <script src="motorista.js?v=app3"></script>
 </body>
 </html>
