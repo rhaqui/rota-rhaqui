@@ -29,6 +29,11 @@
     body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;
       background:var(--creme);color:var(--texto);font-family:"Manrope",system-ui,sans-serif}
     /* O "cartão" branco no meio da tela, com cantos arredondados como no site. */
+    body.gestor .cartao{max-width:1180px;min-width:0}
+    .rolar{max-width:calc(100vw - 72px)}
+    .menu{display:flex;gap:6px;border-bottom:2px solid var(--linha);margin:18px 0 4px;overflow-x:auto}
+    .menu button{width:auto;margin:0;background:none;color:var(--suave);border-radius:10px 10px 0 0;padding:10px 16px;font-size:14px;white-space:nowrap;border-bottom:3px solid transparent}
+    .menu button.ativo{color:var(--verde);border-bottom-color:var(--verde);font-weight:700}
     .cartao{width:100%;max-width:460px;background:#fff;border:1px solid var(--linha);border-radius:22px;padding:28px 24px}
     .marca{font-family:"Sora",sans-serif;font-weight:700;font-size:24px;color:var(--verde);letter-spacing:.06em}
     .marca span{color:var(--teal);letter-spacing:0;font-size:20px;margin-left:6px}
@@ -93,6 +98,13 @@
         <div id="avatar" class="avatar"></div>
         <div><h1>Olá, <span id="nome"></span>!</h1><p class="sub" id="papel" style="margin:0"></p></div>
       </div>
+
+      <!-- MENU DO GESTOR: uma tela por vez (em vez de tudo empilhado). -->
+      <nav class="menu" id="menuGestor" hidden>
+        <button type="button" data-aba="blocoViagens" class="ativo">🚐 Viagens do dia</button>
+        <button type="button" data-aba="blocoContas">💰 Prestação de contas</button>
+        <button type="button" data-aba="blocoCadastros">📋 Cadastros</button>
+      </nav>
 
       <!-- FOTO DA PESSOA: aparece só enquanto a pessoa não mandou a foto. -->
       <div class="bloco" id="blocoFoto" hidden>
@@ -245,7 +257,18 @@
       await mostrarAvatar($('avatar'), perfil.foto, perfil.nome);
       $('blocoFoto').hidden = !!perfil.foto;               // !! transforma em verdadeiro/falso
       if (perfil.papel === 'motorista') { mostrarStatus(); iniciarMinhasViagens(); await mostrarCarro(); }
-      if (perfil.papel === 'gestor') { iniciarViagensGestor(); iniciarContas(); iniciarCadastros(perfil.cooperativa_id); await mostrarMotoristas(); }
+      if (perfil.papel === 'gestor') {
+        document.body.classList.add('gestor');   // tela larga no computador
+        await iniciarViagensGestor(); await iniciarContas(); iniciarCadastros(perfil.cooperativa_id);
+        // Menu: mostra só a tela escolhida. (A lista de motoristas agora fica em Cadastros > Motoristas.)
+        const abas = $('menuGestor'); abas.hidden = false;
+        const abrir = (id) => {
+          abas.querySelectorAll('button').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === id));
+          ['blocoViagens', 'blocoContas', 'blocoCadastros'].forEach((x) => { if ($(x)) $(x).hidden = x !== id; });
+        };
+        abas.querySelectorAll('button').forEach((b) => { b.onclick = () => abrir(b.dataset.aba); });
+        abrir('blocoViagens');
+      }
     }
 
     // 7a) Mostra a foto redonda. As fotos ficam num "armário" privado, então
@@ -413,11 +436,12 @@
     };
 
     // 9) Se a pessoa já tinha entrado antes, vai direto para o painel.
-    banco.auth.getSession().then(({ data }) => { if (data.session) mostrarPainel(); });
+    // Espera os outros arquivos (viagens.js, contas.js, cadastros.js) carregarem antes de abrir o painel.
+    window.addEventListener('DOMContentLoaded', () => banco.auth.getSession().then(({ data }) => { if (data.session) mostrarPainel(); }));
   </script>
   <!-- Tela de cadastros do gestor (arquivo separado para ficar mais fácil de ler). -->
-  <script src="viagens.js"></script>
-  <script src="contas.js"></script>
-  <script src="cadastros.js"></script>
+  <script src="viagens.js?v=tabelas"></script>
+  <script src="contas.js?v=tabelas"></script>
+  <script src="cadastros.js?v=tabelas"></script>
 </body>
 </html>
