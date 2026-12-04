@@ -4,7 +4,7 @@
 //   Vouchers (calendário: escolhe o dia e vê as viagens)
 //   Ganhos (quanto recebeu em cada mês do ano)
 //   Perfil (minha foto, meu carro, sair)
-// Tocar numa viagem abre o VOUCHER: origem → destino, empresa, data, valor, passageiros e o botão Iniciar/Finalizar.
+// Tocar numa viagem abre o VOUCHER: origem → destino, empresa, data, valor, passageiros, UMA assinatura e o botão Iniciar/Finalizar.
 // Usa "banco", "eu", "perfil", "$" (do index.html) e "horaDe", "reais", "hojeISO", "posicao", "colherAssinatura" (de viagens.js).
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -41,8 +41,8 @@ function estilosMotorista() {
     'body.motorista .cartao>.marca,body.motorista .topo,body.motorista #sair,body.motorista #aviso2{display:none!important}' +
     '.app svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}' +
     '.app-cab{display:flex;align-items:center;gap:12px;margin-bottom:4px}' +
-    '.app-cab .logo{width:52px;height:52px;border-radius:14px;background:#fff;border:1px solid var(--linha);display:grid;place-items:center;overflow:hidden}' +
-    '.app-cab .logo img{width:44px}' +
+    '.app-cab .logo{width:52px;height:52px;display:grid;place-items:center}' +
+    '.app-cab .logo img{width:52px;height:52px;object-fit:contain}' +
     '.app-cab .rot{font-size:12px;color:var(--suave)}' +
     '.app-cab .coop{font-family:"Sora",sans-serif;font-weight:700;font-size:18px;color:var(--verde);line-height:1.15}' +
     '.app-cab .eu{margin-left:auto;width:52px;height:52px;border-radius:14px;object-fit:cover;background:var(--menta);display:grid;place-items:center;font-weight:700;color:var(--verde)}' +
@@ -117,6 +117,7 @@ function estilosMotorista() {
     '.voucher .avancar{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;width:calc(100% - 32px);max-width:448px;margin:0;padding:16px;font-size:17px;background:#E58A1F;color:#fff;border-radius:999px;box-shadow:0 6px 16px rgba(229,138,31,.35)}' +
     '.voucher .avancar:disabled{background:#d6d2cb;box-shadow:none}' +
     '.voucher .secao{margin:18px 16px 10px}' +
+    '.assinatura-fundo{z-index:30!important}' +
     // Barra de abas embaixo
     '.abas-baixo{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;background:#fff;border-top:1px solid var(--linha);display:grid;grid-template-columns:repeat(4,1fr);padding:6px 0 10px;z-index:10}' +
     '.abas-baixo button{margin:0;background:none;color:#8a9692;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;font-size:11px;text-transform:none;letter-spacing:0;font-weight:600}' +
@@ -128,8 +129,9 @@ function estilosMotorista() {
 async function iniciarAppMotorista() {
   estilosMotorista();
   document.body.classList.add('motorista');
-  const { data: coop } = await banco.from('cooperativas').select('nome').maybeSingle();
+  const { data: coop } = await banco.from('cooperativas').select('nome, logo').maybeSingle();
   MOT.coop = coop ? coop.nome : 'Rota RHAqui';
+  MOT.logo = coop && coop.logo;   // logo da cooperativa (se não tiver, usa a da RHAqui)
   let app = $('appMot');
   if (!app) {
     app = document.createElement('div'); app.id = 'appMot'; app.className = 'app';
@@ -160,11 +162,12 @@ function abrirAba(id) {
   window.scrollTo(0, 0);
 }
 
-// Topo: logo + nome da cooperativa + foto (ou o olhinho para esconder valores).
+// Topo: logo da cooperativa + nome da cooperativa + olhinho para esconder valores.
 function cabecalho() {
   const c = document.createElement('div'); c.className = 'app-cab';
   c.innerHTML = '<div class="logo"><img src="/img/rhaqui_logo_verde.webp" alt="RHAqui"></div><div><div class="rot">Cooperativa</div><div class="coop"></div></div>';
   c.querySelector('.coop').textContent = MOT.coop;
+  if (MOT.logo) { c.querySelector('.logo img').src = MOT.logo; c.querySelector('.logo img').alt = MOT.coop; }
   const olho = document.createElement('button'); olho.type = 'button'; olho.className = 'olhinho';
   olho.title = MOT.esconder ? 'Mostrar valores' : 'Esconder valores';
   olho.innerHTML = MOT.esconder ? ICONES.olhoFechado : ICONES.olho;
@@ -416,7 +419,7 @@ async function abrirVoucher(id) {
     const d = document.createElement('div'); d.className = 'pas';
     d.innerHTML = '<div class="n"></div><div class="e"></div><div class="bts"></div>';
     d.querySelector('.n').textContent = info.nome || 'Passageiro';
-    d.querySelector('.e').textContent = (info.endereco || 'sem endereço') + (p.assinado_em ? ' · ✔ voucher assinado' : '');
+    d.querySelector('.e').textContent = (info.endereco || 'sem endereço') + (p.assinado_em ? ' · ✔ assinou o voucher' : '');
     const bts = d.querySelector('.bts');
     const marcar = async (campos) => {
       await banco.from('viagem_passageiros').update(campos).eq('viagem_id', v.id).eq('passageiro_id', p.passageiro_id);
@@ -425,10 +428,41 @@ async function abrirVoucher(id) {
     const b = (texto, classe, acao) => { const x = document.createElement('button'); x.type = 'button'; x.textContent = texto; if (classe) x.className = classe; x.onclick = acao; bts.append(x); };
     b('Embarcou', p.presente === true ? 'sim' : '', () => marcar({ presente: true, embarcou_em: new Date().toISOString() }));
     b('Faltou', p.presente === false ? 'nao' : '', () => marcar({ presente: false }));
-    b(p.assinado_em ? '✔ Assinado' : '✍ Assinar voucher', p.assinado_em ? 'sim' : '', () =>
-      colherAssinatura(info.nome || 'Passageiro', (img) => marcar({ assinatura: img, assinado_em: new Date().toISOString(), presente: true })));
     if (info.telefone) { const a = document.createElement('a'); a.href = 'tel:' + info.telefone; a.textContent = '📞 Ligar'; bts.append(a); }
     tela.append(d);
+  }
+
+  // ASSINATURA DO VOUCHER: basta UM passageiro assinar pela viagem toda,
+  // de preferência o último a descer (já vem escolhido o último da lista).
+  secao(tela, 'Assinatura do voucher');
+  const caixaAss = document.createElement('div'); caixaAss.className = 'pas'; tela.append(caixaAss);
+  const quemAssinou = ps.find((p) => p.assinado_em);
+  if (quemAssinou) {
+    caixaAss.innerHTML = '<div class="n"></div><div class="e"></div>';
+    caixaAss.querySelector('.n').textContent = '✔ Assinado por ' + ((quemAssinou.passageiros || {}).nome || 'passageiro');
+    caixaAss.querySelector('.e').textContent = 'Em ' + new Date(quemAssinou.assinado_em).toLocaleString('pt-BR', { timeZone: 'America/Bahia', dateStyle: 'short', timeStyle: 'short' });
+  } else if (!ps.length) {
+    caixaAss.textContent = 'Sem passageiros cadastrados nesta viagem. Peça ao gestor para cadastrar e assim colher a assinatura.';
+  } else {
+    // Quem pode assinar: quem não faltou. Sugestão: o último da lista (último a descer).
+    const podem = ps.filter((p) => p.presente !== false);
+    caixaAss.innerHTML = '<div class="e">Só um passageiro assina pela viagem, de preferência o último a descer.</div>' +
+      '<select aria-label="Quem vai assinar"></select><div class="bts" style="margin-top:8px"></div>';
+    const sel = caixaAss.querySelector('select');
+    sel.style.cssText = 'width:100%;padding:10px 12px;border:1px solid var(--linha);border-radius:12px;font:inherit;background:#fff';
+    podem.forEach((p, i) => sel.append(new Option(((p.passageiros || {}).nome || 'Passageiro') + (i === podem.length - 1 ? ' (último a descer)' : ''), p.passageiro_id)));
+    sel.value = podem.length ? podem[podem.length - 1].passageiro_id : '';
+    const bAss = document.createElement('button'); bAss.type = 'button'; bAss.className = 'sim'; bAss.textContent = '✍ Assinar voucher';
+    bAss.disabled = !podem.length;
+    bAss.onclick = () => {
+      const p = podem.find((x) => x.passageiro_id === sel.value); if (!p) return;
+      colherAssinatura((p.passageiros || {}).nome || 'Passageiro', async (img) => {
+        await banco.from('viagem_passageiros').update({ assinatura: img, assinado_em: new Date().toISOString(), presente: true })
+          .eq('viagem_id', v.id).eq('passageiro_id', p.passageiro_id);
+        abrirVoucher(v.id);
+      });
+    };
+    caixaAss.querySelector('.bts').append(bAss);
   }
 
   // Botão grande embaixo: Iniciar → Finalizar (só nas viagens de hoje).
@@ -437,7 +471,13 @@ async function abrirVoucher(id) {
   if (v.status === 5) { av.textContent = 'Viagem finalizada ✔'; av.disabled = true; }
   else if (!ehHoje) { av.textContent = 'Disponível só no dia da viagem'; av.disabled = true; }
   else if (v.status < 2) { av.textContent = 'Iniciar viagem'; av.onclick = () => avancarViagem(v, 2, 'em_rota', av); }
-  else { av.textContent = 'Finalizar viagem'; av.onclick = () => avancarViagem(v, 5, 'disponivel', av); }
+  else {
+    av.textContent = 'Finalizar viagem';
+    av.onclick = () => {
+      if (ps.length && !quemAssinou && !confirm('Nenhum passageiro assinou o voucher. Finalizar mesmo assim?')) return;
+      avancarViagem(v, 5, 'disponivel', av);
+    };
+  }
   tela.append(av);
 }
 
