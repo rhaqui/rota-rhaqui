@@ -218,7 +218,7 @@ function iniciarCadastros(coopId) {
       'table.grade select{padding:6px 8px;font-size:13px;width:auto;min-width:150px}' +
       '.formcad{background:var(--creme);border-radius:12px;padding:12px;margin-bottom:10px}' +
       '.formcad .grade-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 14px}' +
-      '.formcad .botoes{display:flex;gap:8px}.formcad .botoes button{margin-top:12px;width:auto;padding:10px 18px}' +
+      '.formcad .botoes{display:flex;flex-wrap:wrap;gap:8px}.formcad .botoes button{margin-top:12px;width:auto;padding:10px 18px}' +
       '.formcad .cinza{background:#fff;color:var(--suave);border:1px solid var(--linha)}' +
       '.formcad .perigo{background:#fff;color:var(--erro);border:1px solid var(--erro)}' +
       '.marcar{display:flex;align-items:center;gap:8px;margin-top:30px}.marcar input{width:auto}' +
