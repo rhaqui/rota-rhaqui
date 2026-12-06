@@ -302,7 +302,7 @@ async function gTelaInicio(app) {
     banco.from('perfis').select('nome, cnh_vence').eq('papel', 'motorista').eq('situacao', 'ativo').lte('cnh_vence', limite).order('cnh_vence'),
     banco.from('carros').select('placa, modelo, vence_licenciamento, vence_seguro'),
     banco.from('perfis').select('status').eq('papel', 'motorista').eq('situacao', 'ativo'),
-    banco.from('viagens').select('id, status, saida_prevista, descricao, sentido, motorista_id, perfis(nome), viagem_passageiros(passageiro_id)')
+    banco.from('viagens').select('id, status, saida_prevista, descricao, sentido, motorista_id, confirmacao, motivo_nao_fiz, perfis(nome), viagem_passageiros(passageiro_id)')
       .gte('saida_prevista', ini).lte('saida_prevista', fim).order('saida_prevista'),
     gTotaisMes(GA.mes),
   ]);
@@ -389,8 +389,11 @@ function gCartaoViagem(v, escolha) {
   meio.append(mot);
   c.append(meio);
   const h = gEl('div', 'hora'); h.append('Horário'); h.append(gEl('b', null, horaDe(v.saida_prevista)));
-  const pill = v.status >= 5 ? ['cinza', 'Feita ✔'] : v.status >= 2 ? ['lar', 'Em rota'] : semMot ? ['ver', 'Falta motorista'] : ['', 'Agendada'];
+  const pill = v.confirmacao === 'nao_fiz' ? ['ver', 'Não feita ✖'] : v.status >= 5 ? ['cinza', v.confirmacao === 'fiz' ? 'Feita ✔ (confirmada)' : 'Feita ✔']
+    : v.status >= 2 ? ['lar', 'Em rota'] : semMot ? ['ver', 'Falta motorista'] : ['', 'Agendada'];
   h.append(gEl('span', 'g-pill ' + pill[0], pill[1]));
+  // O motorista disse que não fez: o motivo aparece no cartão.
+  if (v.confirmacao === 'nao_fiz') meio.append(gEl('small', 'g-motivo', '✖ Motorista: ' + (v.motivo_nao_fiz || 'não fez')));
   c.append(h);
   return c;
 }

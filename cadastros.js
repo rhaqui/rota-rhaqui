@@ -129,10 +129,10 @@ const RECEITAS = {
       { n: 'hora', r: 'Hora', tipo: 'time' },
       { n: 'origem', r: 'Saindo de', tipo: 'escolha', op: CIDADES },
       { n: 'destino', r: 'Indo para', tipo: 'escolha', op: CIDADES },
-      { n: 'valor_total', r: 'Valor total da viagem (R$)', tipo: 'number', obr: true },
+      { n: 'valor_total', r: 'Valor a COBRAR pela viagem (R$)', tipo: 'number', obr: true },
       { n: 'pct_empresa', r: '% que a empresa paga', tipo: 'number' },
-      { n: 'valor_motorista', r: 'A PAGAR ao motorista (R$)', tipo: 'number' },
-      { n: 'motorista_id', r: 'Motorista', tipo: 'escolha', op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista')) },
+      { n: 'valor_motorista', r: 'A PAGAR ao motorista (R$)', tipo: 'number', obr: true },
+      { n: 'motorista_id', r: 'Motorista que vai fazer', tipo: 'escolha', obr: true, op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista')) },
       { n: 'status', r: 'Situação', tipo: 'escolha', obr: true, op: async () => [['pedida', 'Pedida'], ['confirmada', 'Confirmada'], ['feita', 'Feita'], ['cancelada', 'Cancelada']] },
       { n: 'passageiro_pagou', r: 'Passageiro já pagou a parte dele', tipo: 'marcar', padrao: false },
     ],
@@ -142,6 +142,16 @@ const RECEITAS = {
         const { data } = await banco.from('empresas').select('avulsa_pct_empresa').eq('id', novo.empresa_id).single();
         novo.pct_empresa = data && data.avulsa_pct_empresa != null ? data.avulsa_pct_empresa : 50;
       }
+    },
+    // Ao enviar a viagem para o motorista: ele recebe um aviso no app com dia, hora e trajeto.
+    depoisDeSalvar: async (novo, linha) => {
+      if (novo && novo.motorista_id && (!linha || linha.motorista_id !== novo.motorista_id || linha.data !== novo.data || linha.hora !== novo.hora)) {
+        await banco.from('avisos').insert({ cooperativa_id: COOP, motorista_id: novo.motorista_id,
+          texto: '🚐 Nova viagem avulsa para você: ' + dataBR(novo.data) + (novo.hora ? ' às ' + hora(novo.hora) : '') + ', ' +
+            (novo.origem || '?') + ' → ' + (novo.destino || '?') + (novo.passageiro_nome ? ' (passageiro: ' + novo.passageiro_nome + ')' : '') +
+            '. Valor para você: ' + dinheiro(novo.valor_motorista) + '. Depois confirme no app se fez.' });
+      }
+      abrirCadastro('avulsas');
     },
     resumo: (a) => [dataBR(a.data) + ' ' + hora(a.hora) + ' · ' + (a.passageiro_nome || 'passageiro cadastrado') + ' (' + (a.empresas ? a.empresas.nome : '') + ')',
       (a.origem || '?') + ' → ' + (a.destino || '?') + ' · ' + a.status + (a.perfis ? ' · ' + a.perfis.nome : ''),
@@ -359,7 +369,7 @@ async function abrirFormulario(nome, linha, lugar) {
       if (linha) r = await banco.from(rc.tabela).update(novo).eq(chave, linha[chave]);
       else r = await banco.from(rc.tabela).insert(Object.assign({ cooperativa_id: COOP }, novo));
       if (r.error) throw r.error;
-      if (rc.depoisDeSalvar) rc.depoisDeSalvar(); else abrirCadastro(nome);
+      if (rc.depoisDeSalvar) await rc.depoisDeSalvar(novo, linha); else abrirCadastro(nome);
     } catch (e) {
       salvar.disabled = false;
       msg.textContent = e.message.includes('duplicate') ? 'Já existe um cadastro com esse dado.' : 'Não deu certo: ' + e.message;
