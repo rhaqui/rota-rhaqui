@@ -163,11 +163,19 @@ function desenharPendentesMG() {
     const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Aprovar';
     const nao = document.createElement('button'); nao.type = 'button'; nao.textContent = 'Recusar'; nao.className = 'botao2'; nao.style.marginTop = '0';
     ok.onclick = () => mudarSituacaoMG(m, 'ativo');
-    nao.onclick = () => { if (confirm('Recusar o cadastro de ' + m.nome + '?')) mudarSituacaoMG(m, 'recusado'); };
+    nao.onclick = () => { if (confirm('Recusar ' + m.nome + '?\n\nO cadastro dele será APAGADO (fotos e documentos também). Ele poderá se cadastrar de novo com o mesmo CPF.')) recusarMG(m); };
     acoes.append(ok, nao);
     c.append(fotoMG(m), quem, docs, acoes);
     area.append(c);
   }
+}
+
+// RECUSAR: apaga a conta do motorista (função recusar_motorista no banco) para ele poder se cadastrar de novo.
+async function recusarMG(m) {
+  const { data, error } = await banco.rpc('recusar_motorista', { p_id: m.id });
+  if (error || data !== 'ok') { alert('Não deu certo: ' + (error ? error.message : data)); return; }
+  $('mgFicha').innerHTML = '';
+  carregarMotoristasG();
 }
 
 async function mudarSituacaoMG(m, nova) {

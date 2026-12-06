@@ -43,6 +43,9 @@ function estilosGestorApp() {
   css.textContent =
     'body.gapp{display:block;padding:0}' +
     'body.gapp .cartao{max-width:560px!important;margin:0 auto;border:0;border-radius:0;background:var(--creme);padding:16px 16px 100px;min-height:100vh}' +
+    '.g-avulsa{width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:#fff8ef;color:var(--texto);border:1.5px solid #E58A1F;border-radius:16px;padding:12px 14px;margin:6px 0 14px;text-transform:none;letter-spacing:0;position:relative}' +
+    '.g-avulsa .ic{font-size:26px}.g-avulsa .tx{display:flex;flex-direction:column;flex:1}.g-avulsa b{font:700 15px "Sora",sans-serif;color:var(--verde)}.g-avulsa small{font-weight:400;font-size:12px;color:var(--suave)}' +
+    '.g-avulsa i{font-style:normal;background:#d64545;color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:3px 8px;white-space:nowrap}' +
     'body.gapp .cartao>.marca,body.gapp .topo,body.gapp #menuGestor,body.gapp #painel>#sair,body.gapp #painel>#rodapeRHAqui{display:none!important}' +
     'body.gapp .bloco{border:0;padding:0;margin-top:8px;background:none}' +
     'body.gapp #blocoViagens>h2,body.gapp #blocoContas>h2,body.gapp #blocoMotoristasG>h2,body.gapp #blocoCadastros>h2{display:none}' +
@@ -318,6 +321,10 @@ async function gTelaInicio(app) {
   const p = pend.data || [];
   if (p.length) alerta('', GICONES.alerta, p.length + (p.length > 1 ? ' motoristas esperando aprovação' : ' motorista esperando aprovação'),
     p.map((x) => x.nome.split(' ')[0]).join(', '), () => abrirAbaGestor('motoristas'));
+  banco.from('avulsas').select('passageiro_nome, empresas(nome)').eq('status', 'pedida').then(({ data: ped }) => {
+    if (ped && ped.length && GA.aba === 'inicio') alerta('', GICONES.alerta, ped.length + (ped.length > 1 ? ' pedidos de viagem avulsa' : ' pedido de viagem avulsa'),
+      ped.slice(0, 3).map((x) => (x.empresas ? x.empresas.nome + ': ' : '') + (x.passageiro_nome || '')).join(' · '), () => gAbrirAvulsas());
+  });
   const dias = (d) => Math.round((new Date(d + 'T12:00:00Z') - new Date(hoje + 'T12:00:00Z')) / 86400000);
   const quando = (d) => (dias(d) < 0 ? 'venceu em ' + dataBR(d) : dias(d) === 0 ? 'vence hoje' : 'vence em ' + dias(d) + ' dia(s)');
   for (const m of cnh.data || []) alerta(dias(m.cnh_vence) <= 7 ? 'ver' : '', GICONES.doc, 'CNH de ' + m.nome.split(' ')[0] + ' ' + quando(m.cnh_vence),
@@ -351,6 +358,14 @@ async function gTelaInicio(app) {
 
 // ---------- VIAGENS ----------
 function gTelaViagens(app) {
+  // Botão exclusivo do Benefício Viagem Avulsa (com a bolinha dos pedidos novos das empresas).
+  const av = gEl('button', 'g-avulsa'); av.type = 'button';
+  av.innerHTML = '<span class="ic">🎁</span><span class="tx"><b>Viagem avulsa (benefício)</b><small>Pedidos das empresas, link de solicitação e motorista</small></span><i hidden></i>';
+  av.onclick = () => gAbrirAvulsas();
+  app.append(av);
+  banco.from('avulsas').select('id', { count: 'exact', head: true }).eq('status', 'pedida').then(({ count }) => {
+    if (count) { const i = av.querySelector('i'); i.hidden = false; i.textContent = count + (count > 1 ? ' pedidos novos' : ' pedido novo'); }
+  });
   gSecao(app, 'Viagens do dia');
   const dias = gEl('div', 'g-dias'); app.append(dias);
   const hoje = hojeISO(); const escolhido = $('vDia').value || hoje;
@@ -554,6 +569,21 @@ function gAbrirCadastro(nome) {
   $('qualCadastro').hidden = true;      // a escolha agora é pelos quadrados
   $('novoCad').textContent = '+ Novo';
   abrirCadastro(nome);
+}
+
+// Tela do Benefício Viagem Avulsa (aberta pela aba Viagens; o "voltar" leva para Viagens).
+function gAbrirAvulsas() {
+  const app = $('gApp');
+  app.innerHTML = ''; app.append(gCabecalho());
+  const v = gEl('button', 'g-voltar'); v.type = 'button'; v.innerHTML = ICONES.voltar + '<span>Viagens</span>';
+  v.onclick = () => abrirAbaGestor('viagens');
+  app.append(v);
+  gSecao(app, 'Viagem avulsa (benefício)');
+  $('blocoCadastros').hidden = false; app.after($('blocoCadastros'));
+  $('qualCadastro').hidden = true;
+  $('novoCad').textContent = '+ Lançar avulsa';
+  abrirCadastro('avulsas');
+  window.scrollTo(0, 0);
 }
 
 function gRodape() {

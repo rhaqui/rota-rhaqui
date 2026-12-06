@@ -119,22 +119,27 @@ const RECEITAS = {
   },
 
   avulsas: {
-    titulo: 'Viagens avulsas', tabela: 'avulsas', ordem: 'data', select: '*, empresas(nome), perfis(nome)',
-    aviso: 'Benefício Viagem Avulsa: o funcionário pede uma viagem fora do roteiro. A empresa paga um percentual e o passageiro paga o resto. Se deixar o % vazio, uso o % cadastrado na empresa.',
+    titulo: 'Viagem avulsa (benefício)', tabela: 'avulsas', ordem: 'data', select: '*, empresas(nome), perfis(nome)', oculto: true,
+    aviso: 'Benefício Viagem Avulsa: a EMPRESA pede pelo link uma viagem fora do roteiro para o funcionário e informa quanto o passageiro paga e quanto a empresa paga. Os pedidos novos aparecem como "Pedida": toque para escolher o motorista e o valor dele, e mude para "Confirmada".',
+    topo: (area) => linkPedidoEmpresa(area),
     campos: [
       { n: 'empresa_id', r: 'Empresa', tipo: 'escolha', obr: true, op: () => opcoes('empresas', 'id, nome', (x) => x.nome) },
       { n: 'passageiro_id', r: 'Passageiro cadastrado', tipo: 'escolha', op: () => opcoes('passageiros', 'id, nome', (x) => x.nome) },
       { n: 'passageiro_nome', r: 'Ou nome do passageiro (se não for cadastrado)' },
       { n: 'data', r: 'Data', tipo: 'date', obr: true },
       { n: 'hora', r: 'Hora', tipo: 'time' },
-      { n: 'origem', r: 'Saindo de', tipo: 'escolha', op: CIDADES },
-      { n: 'destino', r: 'Indo para', tipo: 'escolha', op: CIDADES },
+      { n: 'origem', r: 'Cidade de apanha' },
+      { n: 'endereco_apanha', r: 'Local de apanha (rua, número, bairro)' },
+      { n: 'telefone_passageiro', r: 'Telefone do passageiro' },
+      { n: 'destino', r: 'Indo para' },
       { n: 'valor_total', r: 'Valor a COBRAR pela viagem (R$)', tipo: 'number', obr: true },
       { n: 'pct_empresa', r: '% que a empresa paga', tipo: 'number' },
       { n: 'valor_motorista', r: 'A PAGAR ao motorista (R$)', tipo: 'number', obr: true },
       { n: 'motorista_id', r: 'Motorista que vai fazer', tipo: 'escolha', obr: true, op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista')) },
       { n: 'status', r: 'Situação', tipo: 'escolha', obr: true, op: async () => [['pedida', 'Pedida'], ['confirmada', 'Confirmada'], ['feita', 'Feita'], ['cancelada', 'Cancelada']] },
       { n: 'passageiro_pagou', r: 'Passageiro já pagou a parte dele', tipo: 'marcar', padrao: false },
+      { n: 'solicitante', r: 'Quem pediu na empresa' },
+      { n: 'observacao', r: 'Observação' },
     ],
     // Se o % ficou vazio, usa o % cadastrado na empresa.
     antesDeSalvar: async (novo) => {
@@ -205,7 +210,9 @@ const COLUNAS = {
     ['Seguro', (c) => vencimento('', c.vence_seguro).replace(': sem data', 'sem data')]],
   motoristas: [['Nome', (m) => m.nome], ['Status', (m) => STATUS_MOT[m.status]], ['Telefone', (m) => m.telefone],
     ['CNH', (m) => vencimento('', m.cnh_vence).replace(': sem data', 'sem data')]],
-  avulsas: [['Data', (a) => dataBR(a.data)], ['Hora', (a) => hora(a.hora)], ['Passageiro', (a) => a.passageiro_nome || 'cadastrado'],
+  avulsas: [['Situação', (a) => ({ pedida: '🆕 Pedida', confirmada: '✔ Confirmada', feita: '✅ Feita', cancelada: '✖ Cancelada' })[a.status] || a.status],
+    ['Data', (a) => dataBR(a.data)], ['Hora', (a) => hora(a.hora)], ['Passageiro', (a) => a.passageiro_nome || 'cadastrado'],
+    ['Apanha', (a) => a.endereco_apanha || ''], ['Motorista', (a) => (a.perfis ? a.perfis.nome : 'falta escolher')],
     ['Empresa', (a) => a.empresas && a.empresas.nome], ['Trajeto', (a) => (a.origem || '?') + ' → ' + (a.destino || '?')],
     ['Total', (a) => dinheiro(a.valor_total)], ['Empresa paga', (a) => dinheiro(a.valor_empresa) + ' (' + a.pct_empresa + '%)'],
     ['Passageiro paga', (a) => dinheiro(a.valor_passageiro) + (a.passageiro_pagou ? ' ✔' : '')],
@@ -294,6 +301,7 @@ async function abrirCadastro(nome) {
   if (error) { area.textContent = 'Não deu certo: ' + error.message; return; }
   const formLugar = document.createElement('div'); area.append(formLugar);
   $('novoCad').onclick = () => abrirFormulario(nome, null, formLugar);
+  if (rc.topo) rc.topo(area);
   if (rc.aviso) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = rc.aviso; area.append(p); }
   if (!data.length) { const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = 'Nada cadastrado ainda. Toque em "+ Novo".'; area.append(p); return; }
   const cols = COLUNAS[nome];
@@ -390,4 +398,37 @@ async function abrirFormulario(nome, linha, lugar) {
   }
   f.append(botoes, msg);
   lugar.append(f);
+}
+
+
+// LINK DE PEDIDO para a empresa: o gestor escolhe a empresa e manda o link (WhatsApp ou copiar).
+// A empresa abre pedido.html, preenche e o pedido aparece aqui como "Pedida".
+async function linkPedidoEmpresa(area) {
+  const box = document.createElement('div'); box.className = 'link-pedido';
+  box.innerHTML = '<strong>🔗 Gerar link de solicitação para a empresa</strong>' +
+    '<div class="pequeno">A empresa abre o link, informa passageiro, local de apanha e quanto cada um paga. O pedido cai aqui para você.</div>' +
+    '<select aria-label="Empresa"></select><div class="bts"><button type="button" class="zap">Enviar pelo WhatsApp</button>' +
+    '<button type="button" class="cop">Copiar link</button></div>';
+  area.append(box);
+  if (!document.getElementById('cssLinkPedido')) {
+    const css = document.createElement('style'); css.id = 'cssLinkPedido';
+    css.textContent = '.link-pedido{background:var(--menta);border-radius:14px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}' +
+      '.link-pedido select{padding:10px 12px;border:1px solid var(--linha);border-radius:12px;font:inherit;background:#fff}' +
+      '.link-pedido .bts{display:flex;gap:8px;flex-wrap:wrap}.link-pedido button{width:auto;margin:0;padding:10px 16px;font-size:13px}' +
+      '.link-pedido .cop{background:#fff;color:var(--verde);border:1px solid var(--linha)}';
+    document.head.append(css);
+  }
+  const sel = box.querySelector('select');
+  const { data } = await banco.from('empresas').select('id, nome, token_pedido').order('nome');
+  (data || []).forEach((e) => sel.append(new Option(e.nome, e.token_pedido)));
+  const link = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'pedido.html?e=' + sel.value;
+  const nomeEmp = () => sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : '';
+  box.querySelector('.zap').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(
+    'Olá! Este é o link da ' + nomeEmp() + ' para pedir VIAGEM AVULSA (benefício) para os funcionários:\n' + link() +
+    '\n\nInforme o passageiro, a data, a hora, o local de apanha e quanto o passageiro paga e quanto a empresa paga. Guarde o link para os próximos pedidos.'), '_blank');
+  box.querySelector('.cop').onclick = async () => {
+    const b = box.querySelector('.cop');
+    try { await navigator.clipboard.writeText(link()); } catch (e) { prompt('Copie o link:', link()); return; }
+    b.textContent = 'Link copiado ✓'; setTimeout(() => { b.textContent = 'Copiar link'; }, 2500);
+  };
 }
