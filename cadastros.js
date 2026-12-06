@@ -104,14 +104,17 @@ const RECEITAS = {
   },
 
   motoristas: {
-    titulo: 'Motoristas', tabela: 'perfis', ordem: 'nome', semNovo: true, semExcluir: true,
+    // Agora a lista de motoristas fica na aba "Motoristas". Esta receita só serve para o "Editar dados" de lá.
+    titulo: 'Motoristas', tabela: 'perfis', ordem: 'nome', semNovo: true, semExcluir: true, oculto: true,
     filtro: (q) => q.eq('papel', 'motorista'),
-    aviso: 'Aqui aparecem os motoristas que já criaram a conta. Para cadastrar um novo, use "Novo motorista".',
     campos: [
       { n: 'nome', r: 'Nome completo', obr: true },
       { n: 'telefone', r: 'Telefone' },
+      { n: 'cidade', r: 'Cidade' },
+      { n: 'bairro', r: 'Bairro' },
       { n: 'cnh_vence', r: 'Validade da CNH', tipo: 'date' },
     ],
+    depoisDeSalvar: () => { $('mgFicha').innerHTML = ''; carregarMotoristasG(); },
     resumo: (m) => [m.nome, (STATUS_MOT[m.status] || '') + ' · ' + (m.telefone || 'sem telefone'), vencimento('CNH', m.cnh_vence)],
   },
 
@@ -160,11 +163,13 @@ const RECEITAS = {
   convites: {
     titulo: 'Novo motorista', tabela: 'pre_cadastros', chave: 'cpf', ordem: 'nome',
     filtro: (q) => q.is('usado_em', null), fixos: { papel: 'motorista' },
-    aviso: 'Cadastre o CPF do motorista. Depois mande para ele o link do app: ele toca em "Primeiro acesso? Criar conta", digita o CPF e cria a senha. Ele entra direto como motorista.',
+    aviso: 'Opcional: deixe o CPF do motorista já cadastrado. Ele também pode se cadastrar sozinho pelo link do app ("Primeiro acesso? Criar conta"). Nos dois casos, ele envia foto, CNH e CRLV e fica esperando você aprovar na aba Motoristas.',
     campos: [
       { n: 'nome', r: 'Nome completo', obr: true },
       { n: 'cpf', r: 'CPF (só números)', obr: true, limpar: (v) => v.replace(/\D/g, '') },
       { n: 'telefone', r: 'Telefone' },
+      { n: 'cidade', r: 'Cidade' },
+      { n: 'bairro', r: 'Bairro' },
       { n: 'placa', r: 'Carro que vai dirigir', tipo: 'escolha', op: () => opcoes('carros', 'placa, modelo', (x) => x.modelo + ' · ' + x.placa) },
       { n: 'cnh_vence', r: 'Validade da CNH', tipo: 'date' },
     ],
@@ -230,7 +235,7 @@ function iniciarCadastros(coopId) {
   const abas = bloco.querySelector('.abas');
   abas.className = 'abas barra';
   abas.innerHTML = '<select id="qualCadastro"></select><input id="buscaCad" type="search" placeholder="Buscar..."><button type="button" id="novoCad">+ Novo</button>';
-  for (const nome of Object.keys(RECEITAS)) $('qualCadastro').append(new Option(RECEITAS[nome].titulo, nome));
+  for (const nome of Object.keys(RECEITAS)) if (!RECEITAS[nome].oculto) $('qualCadastro').append(new Option(RECEITAS[nome].titulo, nome));
   $('qualCadastro').onchange = () => abrirCadastro($('qualCadastro').value);
   $('buscaCad').oninput = filtrarTabela;
   abrirCadastro('empresas');
@@ -354,7 +359,7 @@ async function abrirFormulario(nome, linha, lugar) {
       if (linha) r = await banco.from(rc.tabela).update(novo).eq(chave, linha[chave]);
       else r = await banco.from(rc.tabela).insert(Object.assign({ cooperativa_id: COOP }, novo));
       if (r.error) throw r.error;
-      abrirCadastro(nome);
+      if (rc.depoisDeSalvar) rc.depoisDeSalvar(); else abrirCadastro(nome);
     } catch (e) {
       salvar.disabled = false;
       msg.textContent = e.message.includes('duplicate') ? 'Já existe um cadastro com esse dado.' : 'Não deu certo: ' + e.message;

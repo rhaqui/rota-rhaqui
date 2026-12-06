@@ -56,6 +56,18 @@
     #aviso{margin-top:14px;font-size:14px;min-height:20px}
     #aviso.erro{color:var(--erro)} #aviso.ok{color:var(--teal)}
     #painel{display:none}
+    /* Campo de senha com o "olhinho" para mostrar ou esconder o que foi digitado. */
+    .senha-caixa{position:relative}
+    .senha-caixa input{padding-right:52px}
+    .olho-senha{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;margin:0;padding:0;
+      border-radius:50%;background:none;color:var(--suave);display:grid;place-items:center}
+    .olho-senha svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    select{width:100%;padding:12px 14px;border:1px solid var(--linha);border-radius:12px;font:inherit;font-size:16px;background:#fff}
+    .dica{font-size:12px;color:var(--suave);margin-top:4px}
+    /* Tela de quem está esperando a aprovação do gestor. */
+    .espera{text-align:center;padding:8px 0 4px}
+    .espera .icone{font-size:44px}
+    .espera h1{margin:6px 0}
     [hidden]{display:none!important} /* garante que o que está escondido fica escondido */
     /* CARTÕES do painel (foto, carro, motoristas). */
     .bloco{border:1px solid var(--linha);border-radius:16px;padding:14px;margin-top:14px}
@@ -92,7 +104,27 @@
       <!-- inputmode="numeric" abre o teclado de números no celular. -->
       <input id="cpf" type="text" inputmode="numeric" autocomplete="username" placeholder="000.000.000-00" maxlength="14" required>
       <label for="senha">Senha</label>
-      <input id="senha" type="password" autocomplete="current-password" minlength="6" required>
+      <div class="senha-caixa">
+        <input id="senha" type="password" autocomplete="current-password" minlength="6" required>
+        <!-- Botão do olhinho: troca o tipo do campo entre "password" (bolinhas) e "text" (letras). -->
+        <button type="button" class="olho-senha" data-campo="senha" aria-label="Mostrar senha"></button>
+      </div>
+
+      <!-- CAMPOS SÓ DO "CRIAR CONTA" (ficam escondidos no "Entrar"). -->
+      <div id="soCriar" hidden>
+        <div class="dica">Mínimo de 6 letras ou números.</div>
+        <label for="senha2">Confirme a senha</label>
+        <div class="senha-caixa">
+          <input id="senha2" type="password" autocomplete="new-password" minlength="6">
+          <button type="button" class="olho-senha" data-campo="senha2" aria-label="Mostrar senha"></button>
+        </div>
+        <label for="nNome">Nome completo</label><input id="nNome" autocomplete="name">
+        <label for="nTel">Telefone (WhatsApp)</label><input id="nTel" type="tel" inputmode="tel" placeholder="(71) 99999-9999">
+        <label for="nCoop">Cooperativa</label><select id="nCoop"><option value="">Escolha...</option></select>
+        <label for="nCidade">Cidade onde você mora</label><input id="nCidade" placeholder="Ex.: Candeias">
+        <label for="nBairro">Bairro</label><input id="nBairro" placeholder="Ex.: Centro">
+        <p class="dica">Depois de criar a conta, você envia sua foto, a CNH e o CRLV. O gestor confere e libera seu acesso.</p>
+      </div>
       <button id="botao" type="submit">Entrar</button>
       <button id="trocar" class="link" type="button">Primeiro acesso? Criar conta</button>
       <div id="aviso" role="status"></div>
@@ -109,6 +141,7 @@
       <nav class="menu" id="menuGestor" hidden>
         <button type="button" data-aba="blocoViagens" class="ativo">🚐 Viagens do dia</button>
         <button type="button" data-aba="blocoContas">💰 Prestação de contas</button>
+        <button type="button" data-aba="blocoMotoristasG">👥 Motoristas<span id="qtdPendentes"></span></button>
         <button type="button" data-aba="blocoCadastros">📋 Cadastros</button>
       </nav>
 
@@ -192,8 +225,37 @@
       $('titulo').textContent = criandoConta ? 'Criar conta' : 'Entrar';
       $('botao').textContent = criandoConta ? 'Criar conta' : 'Entrar';
       $('trocar').textContent = criandoConta ? 'Já tenho conta. Entrar' : 'Primeiro acesso? Criar conta';
+      $('soCriar').hidden = !criandoConta;
+      $('subtitulo').textContent = criandoConta ? 'Motorista novo: preencha seus dados. Seu acesso é liberado depois que o gestor aprovar.'
+                                                : 'Use seu CPF e a senha cadastrada na sua cooperativa.';
+      $('senha').autocomplete = criandoConta ? 'new-password' : 'current-password';
+      if (criandoConta) carregarCooperativas();
       avisar('');
     };
+
+    // 4a) OLHINHO DA SENHA: mostra ou esconde o que a pessoa digitou.
+    const OLHO_ABERTO = '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const OLHO_FECHADO = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+    document.querySelectorAll('.olho-senha').forEach((b) => {
+      b.innerHTML = OLHO_ABERTO;
+      b.onclick = () => {
+        const campo = $(b.dataset.campo);
+        const mostrar = campo.type === 'password';
+        campo.type = mostrar ? 'text' : 'password';
+        b.innerHTML = mostrar ? OLHO_FECHADO : OLHO_ABERTO;
+        b.setAttribute('aria-label', mostrar ? 'Esconder senha' : 'Mostrar senha');
+      };
+    });
+
+    // 4a2) Busca as cooperativas para a lista do "Criar conta" (só uma vez).
+    let coopsCarregadas = false;
+    async function carregarCooperativas() {
+      if (coopsCarregadas) return;
+      const { data } = await banco.rpc('lista_cooperativas');
+      (data || []).forEach((c) => $('nCoop').append(new Option(c.nome, c.id)));
+      if (data && data.length === 1) $('nCoop').value = data[0].id;   // se só tem uma, já deixa escolhida
+      coopsCarregadas = true;
+    }
 
     // 4b) CPF: enquanto digita, coloca os pontos e o traço (000.000.000-00).
     $('cpf').oninput = () => {
@@ -214,12 +276,24 @@
       if (numeros.length !== 11) { avisar('Digite os 11 números do CPF.', 'erro'); return; }
       const email = cpfParaEmail(numeros);
       const senha = $('senha').value;
+      // No "Criar conta": confere se as duas senhas são iguais e se os dados estão preenchidos.
+      let dados = null;
+      if (criandoConta) {
+        if (senha.length < 6) { avisar('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
+        if (senha !== $('senha2').value) { avisar('As duas senhas não são iguais. Digite de novo.', 'erro'); $('senha2').focus(); return; }
+        dados = { nome: $('nNome').value.trim(), telefone: $('nTel').value.trim(), cooperativa_id: $('nCoop').value,
+                  cidade: $('nCidade').value.trim(), bairro: $('nBairro').value.trim() };
+        if (!dados.nome || !dados.telefone || !dados.cooperativa_id || !dados.cidade || !dados.bairro) {
+          avisar('Preencha nome, telefone, cooperativa, cidade e bairro.', 'erro'); return;
+        }
+      }
       $('botao').disabled = true;
       avisar('Aguarde...');
 
       // "await" espera a resposta do Supabase antes de seguir.
+      // No "Criar conta", os dados vão junto ("data") e o banco cria o perfil como PENDENTE.
       const resposta = criandoConta
-        ? await banco.auth.signUp({ email, password: senha })
+        ? await banco.auth.signUp({ email, password: senha, options: { data: dados } })
         : await banco.auth.signInWithPassword({ email, password: senha });
 
       $('botao').disabled = false;
@@ -249,7 +323,7 @@
     async function mostrarPainel() {
       const { data: usuario } = await banco.auth.getUser();
       eu = usuario.user.id;
-      const r = await banco.from('perfis').select('nome, papel, foto, cooperativa_id, status').eq('id', eu).maybeSingle();
+      const r = await banco.from('perfis').select('nome, papel, foto, cooperativa_id, status, situacao, cidade, bairro, cnh_foto, crlv_foto, telefone').eq('id', eu).maybeSingle();
       perfil = r.data;
       $('formulario').style.display = 'none';
       $('painel').style.display = 'block';
@@ -259,6 +333,8 @@
         $('papel').textContent = 'Login funcionando! Falta a cooperativa ligar seu CPF a um perfil (gestor ou motorista).';
         return;
       }
+      // Motorista que ainda não foi aprovado (ou foi bloqueado): mostra só a tela de espera.
+      if (perfil.papel === 'motorista' && perfil.situacao !== 'ativo') { telaAguardando(); return; }
       $('nome').textContent = perfil.nome.split(' ')[0];   // só o primeiro nome
       $('papel').textContent = 'Você entrou como ' + perfil.papel + '.';
       await mostrarAvatar($('avatar'), perfil.foto, perfil.nome);
@@ -275,15 +351,43 @@
           if (coop.logo) { topo.querySelector('img').src = coop.logo; topo.querySelector('img').alt = coop.nome; } else topo.querySelector('img').remove();
         }
         $('rodapeRHAqui').hidden = false;
-        await iniciarViagensGestor(); await iniciarContas(); iniciarCadastros(perfil.cooperativa_id);
+        await iniciarViagensGestor(); await iniciarContas(); iniciarCadastros(perfil.cooperativa_id); iniciarMotoristasGestor();
         // Menu: mostra só a tela escolhida. (A lista de motoristas agora fica em Cadastros > Motoristas.)
         const abas = $('menuGestor'); abas.hidden = false;
         const abrir = (id) => {
           abas.querySelectorAll('button').forEach((b) => b.classList.toggle('ativo', b.dataset.aba === id));
-          ['blocoViagens', 'blocoContas', 'blocoCadastros'].forEach((x) => { if ($(x)) $(x).hidden = x !== id; });
+          ['blocoViagens', 'blocoContas', 'blocoMotoristasG', 'blocoCadastros'].forEach((x) => { if ($(x)) $(x).hidden = x !== id; });
         };
         abas.querySelectorAll('button').forEach((b) => { b.onclick = () => abrir(b.dataset.aba); });
         abrir('blocoViagens');
+        // Visual novo, igual ao app do motorista (gestor-app.js).
+        if (typeof iniciarAppGestor === 'function') await iniciarAppGestor();
+      }
+    }
+
+    // 7-espera) TELA DE ESPERA do motorista novo: manda foto, CNH e CRLV e aguarda o gestor aprovar.
+    function telaAguardando() {
+      const p = $('painel');
+      p.querySelector('.topo').hidden = true;
+      const t = document.createElement('div'); t.className = 'espera';
+      const textos = {
+        pendente: ['⏳', 'Cadastro enviado!', 'Agora envie sua foto, a CNH e o CRLV. O gestor da cooperativa confere e libera seu acesso. Volte aqui depois para ver se já foi liberado.'],
+        inativo: ['⛔', 'Acesso pausado', 'Seu cadastro está inativo nesta cooperativa. Fale com o gestor.'],
+        recusado: ['⛔', 'Cadastro não aprovado', 'O gestor não aprovou o seu cadastro. Fale com ele para saber o motivo.'],
+      }[perfil.situacao] || ['⏳', 'Aguardando', ''];
+      t.innerHTML = '<div class="icone"></div><h1></h1><p class="sub"></p>';
+      t.querySelector('.icone').textContent = textos[0]; t.querySelector('h1').textContent = textos[1];
+      t.querySelector('.sub').textContent = textos[2];
+      p.prepend(t);
+      if (perfil.situacao === 'pendente') {
+        // Foto da pessoa (bloco que já existe) + documentos (motorista.js).
+        $('blocoFoto').hidden = false; $('blocoFoto').querySelector('h2').textContent = perfil.foto ? 'Sua foto ✔ (pode trocar)' : '1. Envie sua foto';
+        t.after($('blocoFoto'));
+        const docs = document.createElement('div'); $('blocoFoto').after(docs);
+        blocoMeusDocumentos(docs, true);
+        const ver = document.createElement('button'); ver.type = 'button'; ver.className = 'botao2'; ver.textContent = 'Já fui liberado? Conferir';
+        ver.onclick = () => location.reload();
+        docs.after(ver);
       }
     }
 
@@ -336,6 +440,7 @@
         const caminho = await enviar(arquivo, 'foto.jpg');
         await banco.from('perfis').update({ foto: caminho }).eq('id', eu);
         $('aviso2').textContent = 'Foto salva!';
+        if (perfil && perfil.situacao !== 'ativo') { location.reload(); return; }
         mostrarPainel();
       } catch (e) { $('aviso2').textContent = 'Não deu certo: ' + e.message; }
     };
@@ -458,7 +563,9 @@
   <!-- Tela de cadastros do gestor (arquivo separado para ficar mais fácil de ler). -->
   <script src="viagens.js?v=tabelas"></script>
   <script src="contas.js?v=tabelas"></script>
-  <script src="cadastros.js?v=tabelas"></script>
-  <script src="motorista.js?v=app3"></script>
+  <script src="cadastros.js?v=mot1"></script>
+  <script src="motorista.js?v=mot1"></script>
+  <script src="motoristas.js?v=mot1"></script>
+  <script src="gestor-app.js?v=gapp1"></script>
 </body>
 </html>

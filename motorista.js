@@ -122,6 +122,9 @@ function estilosMotorista() {
     '.abas-baixo{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;background:#fff;border-top:1px solid var(--linha);display:grid;grid-template-columns:repeat(4,1fr);padding:6px 0 10px;z-index:10}' +
     '.abas-baixo button{margin:0;background:none;color:#8a9692;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;font-size:11px;text-transform:none;letter-spacing:0;font-weight:600}' +
     '.abas-baixo button.ativo{color:#E58A1F}' +
+    '.aviso-gestor{background:#fff8ef;border:1.5px solid #E58A1F;border-radius:16px;padding:14px;margin-top:14px}' +
+    '.aviso-gestor b{color:#b0600c}.aviso-gestor p{margin:6px 0 0;white-space:pre-line;font-size:14px;line-height:1.45}' +
+    '.aviso-gestor button{margin-top:10px;padding:10px}' +
     '.fornecido{display:flex;align-items:center;justify-content:center;gap:8px;margin:28px 0 8px;font-size:11px;color:var(--suave)}' +
     '.fornecido img{height:16px;width:auto}';
   document.head.append(css);
@@ -228,6 +231,21 @@ async function telaInicio(app) {
   minhaFoto(h.querySelector('.foto'));
   const n = document.createElement('p'); n.className = 'nome-mot'; n.innerHTML = 'Nome:<b></b>'; n.querySelector('b').textContent = perfil.nome; app.append(n);
   if (!perfil.foto && $('blocoFoto')) { $('blocoFoto').hidden = false; app.append($('blocoFoto')); }
+
+  // Avisos do gestor que o motorista ainda não leu (cartão laranja com botão "Entendi").
+  const lugarAvisos = document.createElement('div'); app.append(lugarAvisos);   // reserva o lugar antes de esperar o banco
+  banco.from('avisos').select('id, texto, criado_em').eq('motorista_id', eu).is('lido_em', null).order('criado_em').then(({ data: avisos }) => {
+  for (const a of avisos || []) {
+    const c = document.createElement('div'); c.className = 'aviso-gestor';
+    c.innerHTML = '<b>📣 Aviso do gestor</b><p></p><button type="button">Entendi</button>';
+    c.querySelector('p').textContent = a.texto;
+    c.querySelector('button').onclick = async () => {
+      await banco.from('avisos').update({ lido_em: new Date().toISOString() }).eq('id', a.id);
+      c.remove();
+    };
+    lugarAvisos.append(c);
+  }
+  });
 
   // Meu status em "chips" (botões pequenos lado a lado).
   secao(app, 'Meu status agora');
@@ -373,11 +391,74 @@ function telaPerfil(app) {
   minhaFoto(h.querySelector('.foto'));
   // Trocar a foto (usa o bloco de foto que já existe).
   if ($('blocoFoto')) { $('blocoFoto').hidden = false; $('blocoFoto').querySelector('h2').textContent = perfil.foto ? 'Trocar minha foto' : 'Envie sua foto'; app.append($('blocoFoto')); }
+  // Meus documentos (CNH e CRLV) + cidade e bairro.
+  const docs = document.createElement('div'); app.append(docs);
+  blocoMeusDocumentos(docs, false);
   // Meu carro + Alterar carro (bloco que já existe).
   if ($('blocoCarro')) { $('blocoCarro').hidden = false; app.append($('blocoCarro')); }
   const sair = document.createElement('button'); sair.type = 'button'; sair.textContent = 'Sair'; sair.className = 'botao2';
   sair.onclick = () => $('sair').click();
   app.append(sair);
+}
+
+// ---------- MEUS DOCUMENTOS (usado no Perfil e na tela de espera do motorista novo) ----------
+// Foto da CNH e do CRLV (vão para a pasta do motorista no armário privado 'rota')
+// e a cidade e o bairro onde ele está. "espera" = true quando ainda não foi aprovado.
+function blocoMeusDocumentos(onde, espera) {
+  const b = document.createElement('div'); b.className = 'bloco';
+  b.innerHTML = '<h2></h2><div class="docs"></div>' +
+    '<label for="mCidade">Cidade onde você está</label><input id="mCidade">' +
+    '<label for="mBairro">Bairro</label><input id="mBairro">' +
+    '<button type="button" class="botao2" id="mSalvarLocal">Salvar cidade e bairro</button><div class="pequeno" id="mMsgDoc"></div>';
+  b.querySelector('h2').textContent = espera ? '2. Envie seus documentos' : 'Meus documentos';
+  b.querySelector('#mCidade').value = perfil.cidade || '';
+  b.querySelector('#mBairro').value = perfil.bairro || '';
+  onde.append(b);
+  const msg = b.querySelector('#mMsgDoc');
+  const lista = b.querySelector('.docs');
+
+  // Uma linha para cada documento: situação, miniatura (se já enviou) e o botão de enviar.
+  [['cnh_foto', 'CNH (carteira de motorista)', 'cnh.jpg'], ['crlv_foto', 'CRLV (documento do carro)', 'crlv.jpg']].forEach(([campo, rotulo, arquivo]) => {
+    const l = document.createElement('div'); l.className = 'linha-mot';
+    l.innerHTML = '<div style="flex:1"><strong></strong><div class="pequeno"></div>' +
+      '<input type="file" accept="image/*" style="margin-top:6px"><button type="button" class="mini">Enviar foto</button></div>';
+    l.querySelector('strong').textContent = rotulo;
+    l.querySelector('.pequeno').textContent = perfil[campo] ? '✔ Enviado (pode trocar)' : 'Falta enviar: tire uma foto nítida do documento aberto.';
+    if (perfil[campo]) {
+      linkDaFoto(perfil[campo]).then((link) => {
+        if (!link) return;
+        const im = document.createElement('img'); im.src = link; im.alt = rotulo;
+        im.style.cssText = 'width:72px;height:52px;object-fit:cover;border-radius:8px;flex:none';
+        l.prepend(im);
+      });
+    }
+    l.querySelector('button').onclick = async () => {
+      const f = l.querySelector('input').files[0];
+      if (!f) { msg.textContent = 'Escolha a foto do documento primeiro.'; return; }
+      msg.textContent = 'Enviando...';
+      try {
+        const caminho = await enviar(f, arquivo);
+        const mudou = {}; mudou[campo] = caminho;
+        const { error } = await banco.from('perfis').update(mudou).eq('id', eu);
+        if (error) throw error;
+        perfil[campo] = caminho;
+        // O CRLV também fica no carro, se o motorista já tem carro ligado a ele.
+        if (campo === 'crlv_foto' && typeof carro !== 'undefined' && carro) await banco.from('carros').update({ foto_documento: caminho }).eq('id', carro.id);
+        msg.textContent = rotulo.split(' ')[0] + ' enviado!';
+        onde.innerHTML = ''; blocoMeusDocumentos(onde, espera);
+      } catch (e) { msg.textContent = 'Não deu certo: ' + e.message; }
+    };
+    lista.append(l);
+  });
+
+  b.querySelector('#mSalvarLocal').onclick = async () => {
+    const cidade = b.querySelector('#mCidade').value.trim(), bairro = b.querySelector('#mBairro').value.trim();
+    if (!cidade || !bairro) { msg.textContent = 'Preencha a cidade e o bairro.'; return; }
+    const { error } = await banco.from('perfis').update({ cidade, bairro }).eq('id', eu);
+    if (error) { msg.textContent = 'Não deu certo: ' + error.message; return; }
+    perfil.cidade = cidade; perfil.bairro = bairro;
+    msg.textContent = 'Cidade e bairro salvos!';
+  };
 }
 
 // ---------- VOUCHER (tela cheia ao tocar numa viagem) ----------

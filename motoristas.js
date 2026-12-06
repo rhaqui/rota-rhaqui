@@ -1,0 +1,264 @@
+// ROTA RHAQUI · ABA "MOTORISTAS" DO GESTOR (modo aula)
+// 1) APROVAR: motoristas novos (pendentes) aparecem no topo, com foto, CNH e CRLV, e os botões Aprovar / Recusar.
+// 2) LISTA: todos os motoristas, com filtro por situação (ativos, pendentes, inativos, recusados)
+//    e por status de agora (disponível, em rota...), cidade e bairro.
+// 3) DESEMPENHO: no mês escolhido, viagens feitas, avulsas, vouchers assinados e quanto cada um tem a receber.
+// Usa "banco", "$", "linkDaFoto" (index.html), "novoBloco", "reais" (viagens.js), "mesAtual", "faixaDoMes", "nomeDoMes" (contas.js),
+// "desenharTabela", "abrirFormulario", "STATUS_MOT", "vencimento", "dataBR" (cadastros.js).
+
+const SITUACAO = { ativo: '✅ Ativo', pendente: '⏳ Pendente', inativo: '⏸️ Inativo', recusado: '⛔ Recusado' };
+let MG = { situacao: 'ativo', status: '', mes: null, dados: [] };
+
+async function iniciarMotoristasGestor() {
+  const bloco = novoBloco('blocoMotoristasG', 'Motoristas', $('blocoCadastros'));
+  if (!$('mgLista')) {
+    MG.mes = mesAtual();
+    const css = document.createElement('style');
+    css.textContent =
+      '.pendente{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:1.5px solid #E58A1F;background:#fff8ef;border-radius:14px;padding:12px;margin-bottom:10px}' +
+      '.pendente .quem{flex:1 1 200px;min-width:0}.pendente .docs{display:flex;gap:8px}' +
+      '.pendente .doc{width:84px;text-align:center;font-size:11px;color:var(--suave)}' +
+      '.pendente .doc img,.pendente .doc .falta{width:84px;height:60px;border-radius:8px;object-fit:cover;display:grid;place-items:center;border:1px dashed var(--linha);background:#fff}' +
+      '.pendente .acoes{display:flex;gap:8px}.pendente .acoes button{width:auto;margin:0;padding:10px 16px;font-size:13px}' +
+      '.mg-foto{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--menta);display:grid;place-items:center;font-weight:700;color:var(--verde);font-size:12px}' +
+      'table.grade img.mg-foto{width:36px;height:36px;border-radius:50%}' +
+      '.mg-resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:8px 0 12px}' +
+      '.mg-resumo div{background:var(--creme);border-radius:12px;padding:10px 12px;font-size:12px;color:var(--suave)}' +
+      '.mg-resumo b{display:block;font:700 20px "Sora",sans-serif;color:var(--verde)}' +
+      '.mg-ficha{background:var(--creme);border-radius:14px;padding:14px;margin-bottom:12px}' +
+      '.mg-ficha .cab{display:flex;gap:12px;align-items:center}.mg-ficha .cab .mg-foto{width:64px;height:64px;font-size:18px}' +
+      '.mg-ficha .botoes{display:flex;flex-wrap:wrap;gap:8px}.mg-ficha .botoes button{width:auto;margin-top:10px;padding:9px 16px;font-size:13px}' +
+      '.mg-ficha .cinza{background:#fff;color:var(--suave);border:1px solid var(--linha)}' +
+      '.mg-ficha .perigo{background:#fff;color:var(--erro);border:1px solid var(--erro)}' +
+      '.mg-docs{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.mg-docs a{font-size:12px;color:var(--teal);text-align:center}' +
+      '.mg-docs img{width:120px;height:84px;object-fit:cover;border-radius:10px;display:block;margin-bottom:4px}';
+    document.head.append(css);
+    const topo = document.createElement('div');
+    topo.innerHTML =
+      '<div id="mgPend"></div>' +
+      '<div class="barra">' +
+      '<select id="mgSituacao" aria-label="Situação"><option value="">Todas as situações</option></select>' +
+      '<select id="mgStatus" aria-label="Status agora"><option value="">Qualquer status agora</option></select>' +
+      '<input id="mgMes" type="month" aria-label="Mês do desempenho">' +
+      '<input id="mgBusca" type="search" placeholder="Buscar nome, cidade, bairro..."></div>' +
+      '<div id="mgFicha"></div><div id="mgResumo" class="mg-resumo"></div><div id="mgLista"></div>';
+    bloco.append(topo);
+    for (const [v, t] of Object.entries(SITUACAO)) $('mgSituacao').append(new Option(t.slice(t.indexOf(' ') + 1) + 's', v));
+    for (const [v, t] of Object.entries(STATUS_MOT)) $('mgStatus').append(new Option(t, v));
+    $('mgSituacao').value = MG.situacao; $('mgMes').value = MG.mes;
+    $('mgSituacao').onchange = () => { MG.situacao = $('mgSituacao').value; desenharListaMG(); };
+    $('mgStatus').onchange = () => { MG.status = $('mgStatus').value; desenharListaMG(); };
+    $('mgBusca').oninput = desenharListaMG;
+    $('mgMes').onchange = () => { MG.mes = $('mgMes').value || mesAtual(); carregarMotoristasG(); };
+  }
+  bloco.hidden = true;
+  await carregarMotoristasG();
+}
+
+// Foto redonda pequena (ou iniciais). Devolve o elemento na hora e troca pela foto quando o link chega.
+function fotoMG(m, classe) {
+  const d = document.createElement('div'); d.className = classe || 'mg-foto';
+  d.textContent = m.nome.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  if (m.foto) linkDaFoto(m.foto).then((link) => {
+    if (!link) return;
+    const im = document.createElement('img'); im.className = d.className; im.src = link; im.alt = m.nome; d.replaceWith(im);
+  });
+  return d;
+}
+
+// Miniatura de documento (CNH/CRLV). Toque abre a foto grande em outra aba.
+function docMG(caminho, rotulo, grande) {
+  const c = document.createElement(grande ? 'a' : 'div');
+  if (!grande) c.className = 'doc';
+  if (!caminho) { c.innerHTML = '<div class="falta">falta</div>'; c.append(rotulo); return c; }
+  const im = document.createElement('img'); im.alt = rotulo; c.append(im, document.createTextNode(rotulo + ' ✔'));
+  linkDaFoto(caminho).then((link) => {
+    if (!link) return;
+    im.src = link;
+    if (grande) { c.href = link; c.target = '_blank'; c.rel = 'noopener'; }
+    else { im.style.cursor = 'zoom-in'; im.onclick = () => window.open(link, '_blank', 'noopener'); }
+  });
+  return c;
+}
+
+// Busca motoristas, carros, viagens e avulsas do mês e calcula o desempenho de cada um.
+async function carregarMotoristasG() {
+  $('mgLista').innerHTML = '<p class="pequeno">Carregando...</p>';
+  const [ini, fim, dIni, dFim] = faixaDoMes(MG.mes);
+  const [mots, carros, viagens, avulsas] = await Promise.all([
+    banco.from('perfis').select('*').eq('papel', 'motorista').order('nome'),
+    banco.from('carros').select('motorista_id, modelo, placa, foto_documento'),
+    banco.from('viagens').select('motorista_id, status, valor_motorista, viagem_passageiros(assinado_em)')
+      .gte('saida_prevista', ini).lt('saida_prevista', fim),
+    banco.from('avulsas').select('motorista_id, status, valor_motorista').gte('data', dIni).lt('data', dFim),
+  ]);
+  if (mots.error) { $('mgLista').textContent = 'Não deu certo: ' + mots.error.message; return; }
+  MG.dados = (mots.data || []).map((m) => {
+    const c = (carros.data || []).find((x) => x.motorista_id === m.id);
+    const vs = (viagens.data || []).filter((v) => v.motorista_id === m.id);
+    const feitas = vs.filter((v) => v.status === 5);
+    const avs = (avulsas.data || []).filter((a) => a.motorista_id === m.id && a.status === 'feita');
+    const soma = (l) => l.reduce((t, x) => t + Number(x.valor_motorista || 0), 0);
+    return Object.assign({}, m, {
+      carro: c, crlv: m.crlv_foto || (c && c.foto_documento),
+      viagens: vs.length, feitas: feitas.length, avulsas: avs.length,
+      assinadas: feitas.filter((v) => (v.viagem_passageiros || []).some((p) => p.assinado_em)).length,
+      receber: soma(feitas) + soma(avs),
+    });
+  });
+  desenharPendentesMG();
+  desenharListaMG();
+}
+
+// TOPO: cartões laranja dos motoristas que esperam aprovação.
+function desenharPendentesMG() {
+  const area = $('mgPend'); area.innerHTML = '';
+  const pend = MG.dados.filter((m) => m.situacao === 'pendente');
+  $('qtdPendentes').textContent = pend.length ? ' (' + pend.length + ')' : '';
+  if (!pend.length) return;
+  const t = document.createElement('p'); t.innerHTML = '<strong></strong>';
+  t.firstChild.textContent = '⏳ ' + pend.length + ' motorista(s) esperando sua aprovação';
+  area.append(t);
+  for (const m of pend) {
+    const c = document.createElement('div'); c.className = 'pendente';
+    const quem = document.createElement('div'); quem.className = 'quem';
+    quem.innerHTML = '<strong></strong><div class="pequeno"></div><div class="pequeno"></div>';
+    quem.querySelector('strong').textContent = m.nome;
+    quem.querySelectorAll('.pequeno')[0].textContent = (m.telefone || 'sem telefone') + ' · ' + [m.bairro, m.cidade].filter(Boolean).join(', ');
+    const falta = [!m.foto && 'foto', !m.cnh_foto && 'CNH', !m.crlv && 'CRLV'].filter(Boolean);
+    quem.querySelectorAll('.pequeno')[1].textContent = falta.length ? '⚠️ Ainda falta: ' + falta.join(', ') : 'Enviou foto, CNH e CRLV';
+    const docs = document.createElement('div'); docs.className = 'docs';
+    docs.append(docMG(m.cnh_foto, 'CNH'), docMG(m.crlv, 'CRLV'));
+    const acoes = document.createElement('div'); acoes.className = 'acoes';
+    const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Aprovar';
+    const nao = document.createElement('button'); nao.type = 'button'; nao.textContent = 'Recusar'; nao.className = 'botao2'; nao.style.marginTop = '0';
+    ok.onclick = () => mudarSituacaoMG(m, 'ativo');
+    nao.onclick = () => { if (confirm('Recusar o cadastro de ' + m.nome + '?')) mudarSituacaoMG(m, 'recusado'); };
+    acoes.append(ok, nao);
+    c.append(fotoMG(m), quem, docs, acoes);
+    area.append(c);
+  }
+}
+
+async function mudarSituacaoMG(m, nova) {
+  const { error } = await banco.from('perfis').update({ situacao: nova }).eq('id', m.id);
+  if (error) { alert('Não deu certo: ' + error.message); return; }
+  $('mgFicha').innerHTML = '';
+  carregarMotoristasG();
+}
+
+// LISTA em tabela, com os filtros aplicados e o resumo do mês em cima.
+function desenharListaMG() {
+  const busca = ($('mgBusca').value || '').toLowerCase();
+  const lista = MG.dados.filter((m) => (!MG.situacao || m.situacao === MG.situacao) && (!MG.status || m.status === MG.status) &&
+    (!busca || [m.nome, m.cidade, m.bairro, m.telefone].join(' ').toLowerCase().includes(busca)));
+  const tot = (k) => lista.reduce((t, m) => t + m[k], 0);
+  const r = $('mgResumo'); r.innerHTML = '';
+  [[lista.length, 'motorista(s) na lista'], [tot('feitas'), 'viagens feitas em ' + nomeDoMes(MG.mes)], [tot('avulsas'), 'avulsas feitas'],
+   [reais(tot('receber')), 'a pagar aos motoristas']].forEach(([n, t]) => {
+    const d = document.createElement('div'); d.innerHTML = '<b></b>'; d.firstChild.textContent = n; d.append(t); r.append(d);
+  });
+  const area = $('mgLista'); area.innerHTML = '';
+  if (!lista.length) { area.innerHTML = '<p class="pequeno">Nenhum motorista com esses filtros.</p>'; return; }
+  const COLS = [
+    ['', (m) => fotoMG(m)],
+    ['Nome', (m) => m.nome],
+    ['Situação', (m) => SITUACAO[m.situacao] || m.situacao],
+    ['Agora', (m) => (m.situacao === 'ativo' ? STATUS_MOT[m.status] || '' : '')],
+    ['Cidade', (m) => m.cidade || '—'],
+    ['Bairro', (m) => m.bairro || '—'],
+    ['Carro', (m) => (m.carro ? m.carro.modelo + ' · ' + m.carro.placa : 'sem carro')],
+    ['Viagens feitas', (m) => m.feitas + (m.viagens > m.feitas ? ' de ' + m.viagens : '')],
+    ['Avulsas', (m) => m.avulsas],
+    ['Vouchers assinados', (m) => (m.feitas ? m.assinadas + ' de ' + m.feitas : '—')],
+    ['A receber no mês', (m) => reais(m.receber)],
+    ['CNH', (m) => vencimento('', m.cnh_vence).replace(': sem data', 'sem data')],
+    ['Documentos', (m) => (m.cnh_foto ? 'CNH ✔' : 'CNH falta') + ' · ' + (m.crlv ? 'CRLV ✔' : 'CRLV falta')],
+  ];
+  desenharTabela(area, COLS.map((c) => c[0]), lista, (m, i) => COLS[i][1](m), (m) => abrirFichaMG(m));
+  const p = document.createElement('p'); p.className = 'pequeno'; p.textContent = 'Clique num motorista para ver a ficha, os documentos e o desempenho dos últimos meses.';
+  area.append(p);
+}
+
+// FICHA de um motorista: dados, documentos, botões e desempenho dos últimos 6 meses.
+async function abrirFichaMG(m) {
+  const f = $('mgFicha'); f.innerHTML = '';
+  const c = document.createElement('div'); c.className = 'mg-ficha'; f.append(c);
+  const cab = document.createElement('div'); cab.className = 'cab';
+  const txt = document.createElement('div');
+  txt.innerHTML = '<strong style="font-size:17px"></strong><div class="pequeno"></div><div class="pequeno"></div>';
+  txt.querySelector('strong').textContent = m.nome;
+  txt.querySelectorAll('.pequeno')[0].textContent = (SITUACAO[m.situacao] || '') + (m.situacao === 'ativo' && STATUS_MOT[m.status] ? ' · ' + STATUS_MOT[m.status] : '') +
+    ' · ' + (m.telefone || 'sem telefone');
+  txt.querySelectorAll('.pequeno')[1].textContent = '📍 ' + ([m.bairro, m.cidade].filter(Boolean).join(', ') || 'cidade e bairro não informados') +
+    ' · ' + (m.carro ? m.carro.modelo + ' · ' + m.carro.placa : 'sem carro');
+  cab.append(fotoMG(m), txt); c.append(cab);
+
+  const docs = document.createElement('div'); docs.className = 'mg-docs';
+  docs.append(docMG(m.cnh_foto, 'CNH', true), docMG(m.crlv, 'CRLV', true)); c.append(docs);
+
+  // Desempenho: últimos 6 meses (até o mês escolhido).
+  const tit = document.createElement('p'); tit.innerHTML = '<strong>Desempenho dos últimos 6 meses</strong>'; c.append(tit);
+  const lugarTab = document.createElement('div'); lugarTab.textContent = 'Carregando...'; c.append(lugarTab);
+  const meses = [];
+  let [a, mm] = MG.mes.split('-').map(Number);
+  for (let i = 0; i < 6; i++) { meses.unshift(a + '-' + String(mm).padStart(2, '0')); mm--; if (!mm) { mm = 12; a--; } }
+  const [ini, , dIni0] = faixaDoMes(meses[0]); const [, fim, , dFim] = faixaDoMes(MG.mes);
+  const [vs, avs] = await Promise.all([
+    banco.from('viagens').select('saida_prevista, status, valor_motorista, viagem_passageiros(assinado_em)').eq('motorista_id', m.id)
+      .gte('saida_prevista', ini).lt('saida_prevista', fim),
+    banco.from('avulsas').select('data, status, valor_motorista').eq('motorista_id', m.id).gte('data', dIni0).lt('data', dFim),
+  ]);
+  const mesDe = (ts) => new Date(new Date(ts).getTime() - 3 * 3600000).toISOString().slice(0, 7);
+  const linhas = meses.map((mes) => {
+    const v = (vs.data || []).filter((x) => mesDe(x.saida_prevista) === mes);
+    const fe = v.filter((x) => x.status === 5);
+    const av = (avs.data || []).filter((x) => x.data.slice(0, 7) === mes && x.status === 'feita');
+    const s = (l) => l.reduce((t, x) => t + Number(x.valor_motorista || 0), 0);
+    return { mes, feitas: fe.length, canceladas: v.length - fe.length, avulsas: av.length,
+      assinadas: fe.filter((x) => (x.viagem_passageiros || []).some((p) => p.assinado_em)).length, total: s(fe) + s(av) };
+  }).reverse();
+  lugarTab.innerHTML = '';
+  const COLS = [['Mês', (l) => nomeDoMes(l.mes)], ['Viagens feitas', (l) => l.feitas], ['Não finalizadas', (l) => l.canceladas],
+    ['Avulsas', (l) => l.avulsas], ['Vouchers assinados', (l) => (l.feitas ? l.assinadas + ' de ' + l.feitas : '—')], ['A receber', (l) => reais(l.total)]];
+  desenharTabela(lugarTab, COLS.map((x) => x[0]), linhas, (l, i) => COLS[i][1](l));
+
+  // Botões: aprovar / inativar / reativar / editar dados / fechar.
+  const botoes = document.createElement('div'); botoes.className = 'botoes';
+  const botao = (texto, classe, acao) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = texto; if (classe) b.className = classe; b.onclick = acao; botoes.append(b); };
+  if (m.situacao === 'pendente') botao('Aprovar', '', () => mudarSituacaoMG(m, 'ativo'));
+  if (m.situacao === 'ativo') botao('Inativar', 'perigo', () => { if (confirm('Inativar ' + m.nome + '? Ele não consegue mais usar o app até você reativar.')) mudarSituacaoMG(m, 'inativo'); });
+  if (m.situacao === 'inativo' || m.situacao === 'recusado') botao('Reativar', '', () => mudarSituacaoMG(m, 'ativo'));
+  const lugarForm = document.createElement('div');
+  if (m.situacao === 'ativo') botao('📣 Enviar aviso', '', () => formAvisoMG(m, lugarForm));
+  botao('Editar dados', 'cinza', () => abrirFormulario('motoristas', m, lugarForm));
+  botao('Fechar', 'cinza', () => { f.innerHTML = ''; });
+  c.append(botoes, lugarForm);
+  f.scrollIntoView({ behavior: 'smooth' });
+}
+
+// AVISO para o motorista: o texto aparece no Início do app dele até ele tocar em "Entendi".
+async function formAvisoMG(m, lugar) {
+  lugar.innerHTML = '';
+  const f = document.createElement('div'); f.className = 'formcad'; f.style.marginTop = '10px';
+  f.innerHTML = '<strong></strong><textarea rows="6" style="width:100%;margin-top:8px;padding:10px;border:1px solid var(--linha);border-radius:12px;font:inherit"></textarea>' +
+    '<div class="botoes"><button type="button">Enviar aviso</button><button type="button" class="cinza">Cancelar</button></div><div class="pequeno"></div>';
+  f.querySelector('strong').textContent = 'Aviso para ' + m.nome.split(' ')[0];
+  const [enviarB, cancelar] = f.querySelectorAll('button'); const msg = f.querySelector('.pequeno');
+  cancelar.onclick = () => { lugar.innerHTML = ''; };
+  // Lista dos avisos já mandados (e se ele já leu).
+  const { data: antigos } = await banco.from('avisos').select('texto, criado_em, lido_em').eq('motorista_id', m.id).order('criado_em');
+  enviarB.onclick = async () => {
+    const texto = f.querySelector('textarea').value.trim();
+    if (!texto) { msg.textContent = 'Escreva o aviso.'; return; }
+    const { error } = await banco.from('avisos').insert({ cooperativa_id: COOP, motorista_id: m.id, texto });
+    if (error) { msg.textContent = 'Não deu certo: ' + error.message; return; }
+    formAvisoMG(m, lugar); 
+  };
+  lugar.append(f);
+  for (const a of (antigos || []).slice().reverse()) {
+    const d = document.createElement('div'); d.className = 'pequeno'; d.style.cssText = 'border-top:1px solid var(--linha);padding:6px 0;white-space:pre-line';
+    d.textContent = dataCurta(a.criado_em) + ' · ' + (a.lido_em ? '✔ lido' : 'ainda não leu') + '\n' + a.texto;
+    f.append(d);
+  }
+}
