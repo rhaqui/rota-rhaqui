@@ -331,7 +331,7 @@
     async function mostrarPainel() {
       const { data: usuario } = await banco.auth.getUser();
       eu = usuario.user.id;
-      const r = await banco.from('perfis').select('nome, papel, foto, cooperativa_id, status, situacao, cidade, bairro, cnh_foto, crlv_foto, telefone').eq('id', eu).maybeSingle();
+      const r = await banco.from('perfis').select('nome, papel, foto, cooperativa_id, status, situacao, cidade, bairro, cnh_foto, cnh_vence, crlv_foto, telefone').eq('id', eu).maybeSingle();
       perfil = r.data;
       $('formulario').style.display = 'none';
       $('painel').style.display = 'block';
@@ -379,7 +379,7 @@
       p.querySelector('.topo').hidden = true;
       const t = document.createElement('div'); t.className = 'espera';
       const textos = {
-        pendente: ['⏳', 'Cadastro enviado!', 'Agora envie sua foto, a CNH e o CRLV. O gestor da cooperativa confere e libera seu acesso. Volte aqui depois para ver se já foi liberado.'],
+        pendente: ['⏳', 'Cadastro enviado!', 'Agora envie sua foto, a CNH (obrigatória e dentro da validade) e o CRLV. O gestor da cooperativa confere e libera seu acesso. Volte aqui depois para ver se já foi liberado.'],
         inativo: ['⛔', 'Acesso pausado', 'Seu cadastro está inativo nesta cooperativa. Fale com o gestor.'],
         recusado: ['⛔', 'Cadastro não aprovado', 'O gestor não aprovou o seu cadastro. Fale com ele para saber o motivo.'],
       }[perfil.situacao] || ['⏳', 'Aguardando', ''];
@@ -571,10 +571,10 @@
   <!-- Tela de cadastros do gestor (arquivo separado para ficar mais fácil de ler). -->
   <script src="viagens.js?v=tabelas"></script>
   <script src="contas.js?v=tabelas"></script>
-  <script src="cadastros.js?v=ped1"></script>
-  <script src="motorista.js?v=mot1"></script>
+  <script src="cadastros.js?v=trecho1"></script>
+  <script src="motorista.js?v=cnh1"></script>
   <script src="confirmar.js?v=conf1"></script>
-  <script src="motoristas.js?v=rec1"></script>
+  <script src="motoristas.js?v=cnh1"></script>
   <script src="gestor-app.js?v=ped1"></script>
   <script src="conta.js?v=conta1"></script>
 </body>

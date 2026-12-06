@@ -410,7 +410,7 @@ function blocoMeusDocumentos(onde, espera) {
     '<label for="mCidade">Cidade onde você está</label><input id="mCidade">' +
     '<label for="mBairro">Bairro</label><input id="mBairro">' +
     '<button type="button" class="botao2" id="mSalvarLocal">Salvar cidade e bairro</button><div class="pequeno" id="mMsgDoc"></div>';
-  b.querySelector('h2').textContent = espera ? '2. Envie seus documentos' : 'Meus documentos';
+  b.querySelector('h2').textContent = espera ? '2. Envie seus documentos (CNH válida é obrigatória)' : 'Meus documentos';
   b.querySelector('#mCidade').value = perfil.cidade || '';
   b.querySelector('#mBairro').value = perfil.bairro || '';
   onde.append(b);
@@ -424,6 +424,20 @@ function blocoMeusDocumentos(onde, espera) {
       '<input type="file" accept="image/*" style="margin-top:6px"><button type="button" class="mini">Enviar foto</button></div>';
     l.querySelector('strong').textContent = rotulo;
     l.querySelector('.pequeno').textContent = perfil[campo] ? '✔ Enviado (pode trocar)' : 'Falta enviar: tire uma foto nítida do documento aberto.';
+    const ehCnh = campo === 'cnh_foto';
+    if (ehCnh) {
+      // CNH: além da foto, a VALIDADE é obrigatória e não pode estar vencida.
+      const hoje = new Date().toISOString().slice(0, 10);
+      const ok = perfil.cnh_vence && perfil.cnh_vence >= hoje;
+      l.querySelector('strong').textContent = rotulo + ' · obrigatória';
+      l.querySelector('.pequeno').textContent = !perfil.cnh_foto ? 'Falta enviar: tire uma foto nítida da CNH aberta.' :
+        !perfil.cnh_vence ? '⚠️ Falta informar a validade da CNH.' :
+        ok ? '✔ Enviada · válida até ' + perfil.cnh_vence.split('-').reverse().join('/') : '🔴 CNH vencida em ' + perfil.cnh_vence.split('-').reverse().join('/') + '. Envie a CNH nova.';
+      const lv = document.createElement('label'); lv.textContent = 'Validade da CNH (está escrita na carteira)'; lv.style.marginTop = '8px';
+      const iv = document.createElement('input'); iv.type = 'date'; iv.className = 'mVence'; iv.value = perfil.cnh_vence || '';
+      l.querySelector('input[type=file]').before(lv, iv);
+      l.querySelector('button').textContent = 'Salvar CNH';
+    }
     if (perfil[campo]) {
       linkDaFoto(perfil[campo]).then((link) => {
         if (!link) return;
@@ -433,15 +447,22 @@ function blocoMeusDocumentos(onde, espera) {
       });
     }
     l.querySelector('button').onclick = async () => {
-      const f = l.querySelector('input').files[0];
-      if (!f) { msg.textContent = 'Escolha a foto do documento primeiro.'; return; }
+      const f = l.querySelector('input[type=file]').files[0];
+      const vence = ehCnh ? l.querySelector('.mVence').value : '';
+      if (ehCnh) {
+        if (!f && !perfil.cnh_foto) { msg.textContent = 'Escolha a foto da CNH primeiro.'; return; }
+        if (!vence) { msg.textContent = 'Informe a validade da CNH.'; return; }
+        if (vence < new Date().toISOString().slice(0, 10)) { msg.textContent = 'Essa CNH está vencida. Para dirigir pela cooperativa, a CNH precisa estar na validade.'; return; }
+      } else if (!f) { msg.textContent = 'Escolha a foto do documento primeiro.'; return; }
       msg.textContent = 'Enviando...';
       try {
-        const caminho = await enviar(f, arquivo);
-        const mudou = {}; mudou[campo] = caminho;
+        const mudou = {};
+        if (f) mudou[campo] = await enviar(f, arquivo);
+        if (ehCnh) mudou.cnh_vence = vence;
+        const caminho = mudou[campo] || perfil[campo];
         const { error } = await banco.from('perfis').update(mudou).eq('id', eu);
         if (error) throw error;
-        perfil[campo] = caminho;
+        Object.assign(perfil, mudou);
         // O CRLV também fica no carro, se o motorista já tem carro ligado a ele.
         if (campo === 'crlv_foto' && typeof carro !== 'undefined' && carro) await banco.from('carros').update({ foto_documento: caminho }).eq('id', carro.id);
         msg.textContent = rotulo.split(' ')[0] + ' enviado!';

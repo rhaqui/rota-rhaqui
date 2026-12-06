@@ -40,7 +40,16 @@ async function iniciarMotoristasGestor() {
       '.mg-mes-grade .q span{font-size:12px;color:var(--suave)}.mg-mes-grade .q b{font:700 22px "Sora",sans-serif;color:var(--verde)}.mg-mes-grade .q small{font-size:12px;color:var(--suave)}' +
       '.mg-mes-grade .ok{border-left-color:#0f766e}.mg-mes-grade .pend{border-left-color:#E58A1F}.mg-mes-grade .nao{border-left-color:#d64545}.mg-mes-grade .fut{border-left-color:#9aa5a2}' +
       '.mg-pend-lista{background:#fff8ef;border-radius:10px;padding:8px 10px;margin-bottom:8px}' +
-      '.mg-docs img{width:120px;height:84px;object-fit:cover;border-radius:10px;display:block;margin-bottom:4px}';
+      '.mg-docs img{width:120px;height:84px;object-fit:cover;border-radius:10px;display:block;margin-bottom:4px}' +
+      '.mg-rev{position:fixed;inset:0;z-index:60;background:#fff;overflow:auto;padding:16px 16px 90px}' +
+      '.mg-rev .mg-foto,.mg-rev .doc-g img.mg-foto{width:64px;height:64px;flex:none;font-size:18px;border-radius:50%;object-fit:cover;margin:0}.mg-rev .tt{display:flex;align-items:center;gap:10px;margin-bottom:10px}.mg-rev .tt button{width:auto;margin:0;padding:8px 14px;font-size:13px}' +
+      '.mg-rev .doc-g{background:var(--creme);border-radius:14px;padding:12px;margin-bottom:12px}' +
+      '.mg-rev .doc-g img{width:100%;max-height:70vh;object-fit:contain;border-radius:10px;background:#fff;display:block;margin-top:8px}' +
+      '.mg-rev .doc-g .falta{padding:24px;text-align:center;border:1px dashed var(--erro);border-radius:10px;color:var(--erro);margin-top:8px;background:#fff}' +
+      '.mg-rev .rodape{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--linha);padding:10px 16px;display:flex;gap:8px}' +
+      '.mg-rev .rodape button{margin:0}.mg-rev .rodape button:disabled{opacity:.45}' +
+      '.mg-zoom{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px}' +
+      '.mg-zoom img{max-width:100%;max-height:85vh;object-fit:contain}.mg-zoom button{width:auto;margin-top:12px}';
     document.head.append(css);
     const topo = document.createElement('div');
     topo.innerHTML =
@@ -96,7 +105,72 @@ function fotoMG(m, classe) {
   return d;
 }
 
-// Miniatura de documento (CNH/CRLV). Toque abre a foto grande em outra aba.
+// Mostra uma foto em tela cheia, dentro do próprio app (fundo escuro + botão Fechar).
+function zoomMG(link, rotulo) {
+  const z = document.createElement('div'); z.className = 'mg-zoom';
+  const im = document.createElement('img'); im.src = link; im.alt = rotulo;
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Fechar';
+  z.append(im, b); z.onclick = () => z.remove(); document.body.append(z);
+}
+
+// A CNH vale? Precisa ter foto E validade de hoje em diante.
+function cnhOkMG(m) {
+  const hoje = new Date().toISOString().slice(0, 10);
+  if (!m.cnh_foto) return [false, 'Falta a foto da CNH'];
+  if (!m.cnh_vence) return [false, 'Falta a validade da CNH'];
+  if (m.cnh_vence < hoje) return [false, 'CNH vencida em ' + dataBR(m.cnh_vence)];
+  return [true, 'CNH válida até ' + dataBR(m.cnh_vence)];
+}
+
+// TELA DE AVALIAÇÃO: todos os documentos grandes, um embaixo do outro, e Aprovar / Recusar no rodapé.
+// Só deixa aprovar com CNH válida (o banco também confere).
+function avaliarMG(m) {
+  const t = document.createElement('div'); t.className = 'mg-rev';
+  const topo = document.createElement('div'); topo.className = 'tt';
+  const voltar = document.createElement('button'); voltar.type = 'button'; voltar.className = 'botao2'; voltar.textContent = '‹ Voltar';
+  voltar.onclick = () => t.remove();
+  const h = document.createElement('strong'); h.style.fontSize = '17px'; h.textContent = 'Avaliar cadastro';
+  topo.append(voltar, h); t.append(topo);
+
+  const cab = document.createElement('div'); cab.className = 'doc-g'; cab.style.display = 'flex'; cab.style.gap = '12px'; cab.style.alignItems = 'center';
+  const info = document.createElement('div');
+  info.innerHTML = '<strong style="font-size:16px"></strong><div class="pequeno"></div><div class="pequeno"></div>';
+  info.querySelector('strong').textContent = m.nome;
+  info.querySelectorAll('.pequeno')[0].textContent = '📞 ' + (m.telefone || 'sem telefone');
+  info.querySelectorAll('.pequeno')[1].textContent = '📍 ' + ([m.bairro, m.cidade].filter(Boolean).join(', ') || 'cidade e bairro não informados');
+  cab.append(fotoMG(m), info); t.append(cab);
+
+  const [ok, txtCnh] = cnhOkMG(m);
+  const docs = [
+    [m.foto, '1. Foto do motorista', 'Confira se é a mesma pessoa da CNH.'],
+    [m.cnh_foto, '2. CNH (carteira de motorista) · obrigatória', (ok ? '✅ ' : '🔴 ') + txtCnh + '. Confira nome, foto e validade.'],
+    [m.crlv, '3. CRLV (documento do carro)', m.carro ? m.carro.modelo + ' · ' + m.carro.placa : 'Carro ainda não ligado a ele.'],
+  ];
+  for (const [cam, tit, obs] of docs) {
+    const d = document.createElement('div'); d.className = 'doc-g';
+    d.innerHTML = '<strong></strong><div class="pequeno"></div>';
+    d.querySelector('strong').textContent = tit; d.querySelector('.pequeno').textContent = obs;
+    if (!cam) { const f = document.createElement('div'); f.className = 'falta'; f.textContent = 'Não enviado'; d.append(f); }
+    else {
+      const im = document.createElement('img'); im.alt = tit; d.append(im);
+      linkDaFoto(cam).then((link) => { if (link) { im.src = link; im.onclick = () => zoomMG(link, tit); } });
+    }
+    t.append(d);
+  }
+
+  const rod = document.createElement('div'); rod.className = 'rodape';
+  const sim = document.createElement('button'); sim.type = 'button'; sim.textContent = ok ? 'Aprovar' : 'Aprovar (falta CNH válida)'; sim.disabled = !ok;
+  const nao = document.createElement('button'); nao.type = 'button'; nao.className = 'botao2'; nao.textContent = 'Recusar';
+  sim.onclick = async () => { await mudarSituacaoMG(m, 'ativo'); t.remove(); };
+  nao.onclick = async () => {
+    if (!confirm('Recusar ' + m.nome + '?\n\nO cadastro dele será APAGADO (fotos e documentos também). Ele poderá se cadastrar de novo com o mesmo CPF.')) return;
+    await recusarMG(m); t.remove();
+  };
+  rod.append(sim, nao); t.append(rod);
+  document.body.append(t);
+}
+
+// Miniatura de documento (CNH/CRLV). Toque abre a foto grande dentro do app.
 function docMG(caminho, rotulo, grande) {
   const c = document.createElement(grande ? 'a' : 'div');
   if (!grande) c.className = 'doc';
@@ -105,8 +179,8 @@ function docMG(caminho, rotulo, grande) {
   linkDaFoto(caminho).then((link) => {
     if (!link) return;
     im.src = link;
-    if (grande) { c.href = link; c.target = '_blank'; c.rel = 'noopener'; }
-    else { im.style.cursor = 'zoom-in'; im.onclick = () => window.open(link, '_blank', 'noopener'); }
+    im.style.cursor = 'zoom-in';
+    c.onclick = (e) => { e.preventDefault(); zoomMG(link, rotulo); };
   });
   return c;
 }
@@ -156,13 +230,15 @@ function desenharPendentesMG() {
     quem.querySelector('strong').textContent = m.nome;
     quem.querySelectorAll('.pequeno')[0].textContent = (m.telefone || 'sem telefone') + ' · ' + [m.bairro, m.cidade].filter(Boolean).join(', ');
     const falta = [!m.foto && 'foto', !m.cnh_foto && 'CNH', !m.crlv && 'CRLV'].filter(Boolean);
-    quem.querySelectorAll('.pequeno')[1].textContent = falta.length ? '⚠️ Ainda falta: ' + falta.join(', ') : 'Enviou foto, CNH e CRLV';
+    const [cnhOk, cnhTxt] = cnhOkMG(m);
+    quem.querySelectorAll('.pequeno')[1].textContent = (falta.length ? '⚠️ Ainda falta: ' + falta.join(', ') : 'Enviou foto, CNH e CRLV') +
+      ' · ' + (cnhOk ? '✅ ' : '🔴 ') + cnhTxt;
     const docs = document.createElement('div'); docs.className = 'docs';
     docs.append(docMG(m.cnh_foto, 'CNH'), docMG(m.crlv, 'CRLV'));
     const acoes = document.createElement('div'); acoes.className = 'acoes';
-    const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Aprovar';
+    const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Ver documentos e aprovar';
     const nao = document.createElement('button'); nao.type = 'button'; nao.textContent = 'Recusar'; nao.className = 'botao2'; nao.style.marginTop = '0';
-    ok.onclick = () => mudarSituacaoMG(m, 'ativo');
+    ok.onclick = () => avaliarMG(m);
     nao.onclick = () => { if (confirm('Recusar ' + m.nome + '?\n\nO cadastro dele será APAGADO (fotos e documentos também). Ele poderá se cadastrar de novo com o mesmo CPF.')) recusarMG(m); };
     acoes.append(ok, nao);
     c.append(fotoMG(m), quem, docs, acoes);
@@ -180,7 +256,7 @@ async function recusarMG(m) {
 
 async function mudarSituacaoMG(m, nova) {
   const { error } = await banco.from('perfis').update({ situacao: nova }).eq('id', m.id);
-  if (error) { alert('Não deu certo: ' + error.message); return; }
+  if (error) { alert(/cnh/i.test(error.message) ? 'Não dá para aprovar: o motorista precisa enviar a CNH com validade em dia.' : 'Não deu certo: ' + error.message); return; }
   $('mgFicha').innerHTML = '';
   carregarMotoristasG();
 }

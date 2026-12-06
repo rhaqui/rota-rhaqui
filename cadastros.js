@@ -52,7 +52,8 @@ const RECEITAS = {
     titulo: 'Roteiros', tabela: 'roteiros', ordem: 'apanha', select: '*, empresas(nome)',
     campos: [
       { n: 'empresa_id', r: 'Empresa', tipo: 'escolha', obr: true, op: () => opcoes('empresas', 'id, nome', (x) => x.nome) },
-      { n: 'destino', r: 'Cidade dos passageiros', tipo: 'escolha', obr: true, op: CIDADES },
+      { n: 'origem', r: 'Cidade de origem', tipo: 'escolha', op: CIDADES },
+      { n: 'destino', r: 'Cidade de destino (dos passageiros)', tipo: 'escolha', obr: true, op: CIDADES },
       { n: 'apanha', r: 'Hora da apanha', tipo: 'time', obr: true },
       { n: 'retorno', r: 'Hora do retorno (se tiver)', tipo: 'time' },
       { n: 'dias', r: 'Dias', tipo: 'escolha', obr: true, op: async () => DIAS },
@@ -60,11 +61,39 @@ const RECEITAS = {
       { n: 'valor_motorista', r: 'A PAGAR ao motorista por viagem (R$)', tipo: 'number' },
       { n: 'ativo', r: 'Roteiro ativo', tipo: 'marcar', padrao: true },
     ],
-    resumo: (r) => [(r.empresas ? r.empresas.nome : '') + ' x ' + r.destino,
+    // Ao escolher origem e destino, puxa os valores da tabela "Valores por trecho".
+    aoMontar: (ent) => {
+      const aviso = document.createElement('div'); aviso.className = 'pequeno'; ent.valor_motorista.after(aviso);
+      const puxar = async () => {
+        const o = ent.origem.value, d = ent.destino.value;
+        if (!o || !d) return;
+        const { data } = await banco.from('valores_trecho').select('origem, destino, valor, valor_motorista')
+          .or('and(origem.eq."' + o + '",destino.eq."' + d + '"),and(origem.eq."' + d + '",destino.eq."' + o + '")');
+        const t = (data || [])[0];
+        if (!t) { aviso.textContent = 'Sem valor cadastrado para ' + o + ' → ' + d + '. Preencha à mão ou cadastre em "Valores por trecho".'; return; }
+        ent.valor.value = t.valor; ent.valor_motorista.value = t.valor_motorista;
+        aviso.textContent = '✔ Valores puxados da tabela: ' + t.origem + ' → ' + t.destino + '. Pode mudar se precisar.';
+      };
+      ent.origem.onchange = puxar; ent.destino.onchange = puxar;
+    },
+    resumo: (r) => [(r.empresas ? r.empresas.nome : '') + ' x ' + (r.origem ? r.origem + ' → ' : '') + r.destino,
       'Apanha ' + hora(r.apanha) + (r.retorno ? ' · retorno ' + hora(r.retorno) : '') + ' · ' + r.dias +
       (r.ativo === false ? ' · INATIVO' : ''),
       'Receber ' + dinheiro(r.valor) + ' · Pagar motorista ' + dinheiro(r.valor_motorista) +
       (r.valor != null && r.valor_motorista != null ? ' · Sobra ' + dinheiro(r.valor - r.valor_motorista) : '')],
+  },
+
+  trechos: {
+    titulo: 'Valores por trecho', tabela: 'valores_trecho', ordem: 'origem',
+    aviso: 'Tabela de preços: escolha a cidade de origem e a de destino, quanto você RECEBE da empresa e quanto PAGA ao motorista por viagem. Ao cadastrar um roteiro com essas cidades, os valores entram sozinhos.',
+    campos: [
+      { n: 'origem', r: 'Cidade de origem', tipo: 'escolha', obr: true, op: CIDADES },
+      { n: 'destino', r: 'Cidade de destino', tipo: 'escolha', obr: true, op: CIDADES },
+      { n: 'valor', r: 'A RECEBER da empresa por viagem (R$)', tipo: 'number', obr: true },
+      { n: 'valor_motorista', r: 'A PAGAR ao motorista por viagem (R$)', tipo: 'number', obr: true },
+    ],
+    resumo: (t) => [t.origem + ' → ' + t.destino, 'Receber ' + dinheiro(t.valor) + ' · Pagar motorista ' + dinheiro(t.valor_motorista) +
+      ' · Sobra ' + dinheiro(t.valor - t.valor_motorista)],
   },
 
   passageiros: {
@@ -198,7 +227,9 @@ const simNao = (v) => (v === false ? 'Não' : 'Sim');
 const COLUNAS = {
   empresas: [['Empresa', (e) => e.nome], ['CNPJ', (e) => e.cnpj], ['Contato', (e) => e.contato],
     ['Avulsa: empresa paga', (e) => (e.avulsa_pct_empresa == null ? 50 : e.avulsa_pct_empresa) + '%']],
-  roteiros: [['Empresa', (r) => r.empresas && r.empresas.nome], ['Cidade', (r) => r.destino], ['Apanha', (r) => hora(r.apanha)],
+  trechos: [['Trecho', (t) => t.origem + ' → ' + t.destino], ['Receber', (t) => dinheiro(t.valor)],
+    ['Pagar motorista', (t) => dinheiro(t.valor_motorista)], ['Sobra', (t) => dinheiro(t.valor - t.valor_motorista)]],
+  roteiros: [['Empresa', (r) => r.empresas && r.empresas.nome], ['Origem', (r) => r.origem || ''], ['Destino', (r) => r.destino], ['Apanha', (r) => hora(r.apanha)],
     ['Retorno', (r) => hora(r.retorno)], ['Dias', (r) => r.dias], ['Receber', (r) => dinheiro(r.valor)],
     ['Pagar motorista', (r) => dinheiro(r.valor_motorista)],
     ['Sobra', (r) => (r.valor != null && r.valor_motorista != null ? dinheiro(r.valor - r.valor_motorista) : '')], ['Ativo', (r) => simNao(r.ativo)]],
@@ -348,6 +379,7 @@ async function abrirFormulario(nome, linha, lugar) {
     }
     entradas[c.n] = el;
   }
+  if (rc.aoMontar) rc.aoMontar(entradas, linha);
 
   const msg = document.createElement('div'); msg.className = 'pequeno'; msg.style.marginTop = '8px';
   const botoes = document.createElement('div'); botoes.className = 'botoes';
