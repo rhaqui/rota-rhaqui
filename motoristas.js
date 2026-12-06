@@ -31,10 +31,18 @@ async function iniciarMotoristasGestor() {
       '.mg-ficha .cinza{background:#fff;color:var(--suave);border:1px solid var(--linha)}' +
       '.mg-ficha .perigo{background:#fff;color:var(--erro);border:1px solid var(--erro)}' +
       '.mg-docs{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}.mg-docs a{font-size:12px;color:var(--teal);text-align:center}' +
+      '.mg-convite{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--menta);border-radius:14px;padding:12px 14px;margin-bottom:12px}' +
+      '.mg-convite>div:first-child{flex:1 1 200px}.mg-convite .bts{display:flex;gap:8px;flex-wrap:wrap}' +
+      '.mg-convite button{width:auto;margin:0;padding:10px 16px;font-size:13px}' +
+      '.mg-convite .cinza{background:#fff;color:var(--verde);border:1px solid var(--linha)}' +
       '.mg-docs img{width:120px;height:84px;object-fit:cover;border-radius:10px;display:block;margin-bottom:4px}';
     document.head.append(css);
     const topo = document.createElement('div');
     topo.innerHTML =
+      '<div id="mgConvite" class="mg-convite"><div><strong>📲 Convidar motorista novo</strong>' +
+      '<div class="pequeno">Mande o link. Ele cria a conta e aparece aqui para você aprovar.</div></div>' +
+      '<div class="bts"><button type="button" id="mgZap">Enviar pelo WhatsApp</button>' +
+      '<button type="button" id="mgCopiar" class="cinza">Copiar link</button></div></div>' +
       '<div id="mgPend"></div>' +
       '<div class="barra">' +
       '<select id="mgSituacao" aria-label="Situação"><option value="">Todas as situações</option></select>' +
@@ -49,10 +57,27 @@ async function iniciarMotoristasGestor() {
     $('mgSituacao').onchange = () => { MG.situacao = $('mgSituacao').value; desenharListaMG(); };
     $('mgStatus').onchange = () => { MG.status = $('mgStatus').value; desenharListaMG(); };
     $('mgBusca').oninput = desenharListaMG;
+    $('mgZap').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(textoConviteMG()), '_blank');
+    $('mgCopiar').onclick = async () => {
+      try { await navigator.clipboard.writeText(linkConviteMG()); } catch (e) { prompt('Copie o link:', linkConviteMG()); return; }
+      $('mgCopiar').textContent = 'Link copiado ✓'; setTimeout(() => { $('mgCopiar').textContent = 'Copiar link'; }, 2500);
+    };
     $('mgMes').onchange = () => { MG.mes = $('mgMes').value || mesAtual(); carregarMotoristasG(); };
   }
   bloco.hidden = true;
   await carregarMotoristasG();
+}
+
+// Link de convite: abre o app já no "Criar conta", com a cooperativa do gestor escolhida.
+function linkConviteMG() {
+  return location.origin + location.pathname + '?novo=1' + (typeof COOP !== 'undefined' && COOP ? '&coop=' + COOP : '');
+}
+function textoConviteMG() {
+  return 'Olá! Você foi convidado para dirigir com a nossa cooperativa no app Rota RHAqui.\n\n' +
+    '1) Abra o link: ' + linkConviteMG() + '\n' +
+    '2) Preencha CPF, senha e seus dados e toque em Criar conta.\n' +
+    '3) Depois mande a foto da CNH e do CRLV pelo app.\n\n' +
+    'Assim que o gestor aprovar, seu acesso é liberado.';
 }
 
 // Foto redonda pequena (ou iniciais). Devolve o elemento na hora e troca pela foto quando o link chega.

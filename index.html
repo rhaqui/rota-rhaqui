@@ -254,8 +254,14 @@
       const { data } = await banco.rpc('lista_cooperativas');
       (data || []).forEach((c) => $('nCoop').append(new Option(c.nome, c.id)));
       if (data && data.length === 1) $('nCoop').value = data[0].id;   // se só tem uma, já deixa escolhida
+      const c = new URLSearchParams(location.search).get('coop');
+      if (c && (data || []).some((x) => x.id === c)) $('nCoop').value = c; // veio pelo link do gestor
       coopsCarregadas = true;
     }
+
+    // 4a3) Link de convite do gestor (?novo=1&coop=...): já abre no "Criar conta" com a cooperativa escolhida.
+    const convite = new URLSearchParams(location.search);
+    if (convite.has('novo') && !criandoConta) $('trocar').onclick();
 
     // 4b) CPF: enquanto digita, coloca os pontos e o traço (000.000.000-00).
     $('cpf').oninput = () => {
@@ -565,7 +571,7 @@
   <script src="contas.js?v=tabelas"></script>
   <script src="cadastros.js?v=mot1"></script>
   <script src="motorista.js?v=mot1"></script>
-  <script src="motoristas.js?v=mot1"></script>
+  <script src="motoristas.js?v=link1"></script>
   <script src="gestor-app.js?v=gapp1"></script>
 </body>
 </html>
