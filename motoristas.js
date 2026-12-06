@@ -35,6 +35,11 @@ async function iniciarMotoristasGestor() {
       '.mg-convite>div:first-child{flex:1 1 200px}.mg-convite .bts{display:flex;gap:8px;flex-wrap:wrap}' +
       '.mg-convite button{width:auto;margin:0;padding:10px 16px;font-size:13px}' +
       '.mg-convite .cinza{background:#fff;color:var(--verde);border:1px solid var(--linha)}' +
+      '.mg-mes-grade{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px}' +
+      '.mg-mes-grade .q{background:#fff;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;border-left:4px solid var(--linha)}' +
+      '.mg-mes-grade .q span{font-size:12px;color:var(--suave)}.mg-mes-grade .q b{font:700 22px "Sora",sans-serif;color:var(--verde)}.mg-mes-grade .q small{font-size:12px;color:var(--suave)}' +
+      '.mg-mes-grade .ok{border-left-color:#0f766e}.mg-mes-grade .pend{border-left-color:#E58A1F}.mg-mes-grade .nao{border-left-color:#d64545}.mg-mes-grade .fut{border-left-color:#9aa5a2}' +
+      '.mg-pend-lista{background:#fff8ef;border-radius:10px;padding:8px 10px;margin-bottom:8px}' +
       '.mg-docs img{width:120px;height:84px;object-fit:cover;border-radius:10px;display:block;margin-bottom:4px}';
     document.head.append(css);
     const topo = document.createElement('div');
@@ -222,6 +227,9 @@ async function abrirFichaMG(m) {
   const docs = document.createElement('div'); docs.className = 'mg-docs';
   docs.append(docMG(m.cnh_foto, 'CNH', true), docMG(m.crlv, 'CRLV', true)); c.append(docs);
 
+  // Resumo do mês escolhido: feitas, pendentes de confirmação, não feitas e a fazer.
+  const resumo = document.createElement('div'); resumo.className = 'mg-mes'; resumo.textContent = 'Carregando...'; c.append(resumo);
+
   // Desempenho: últimos 6 meses (até o mês escolhido).
   const tit = document.createElement('p'); tit.innerHTML = '<strong>Desempenho dos últimos 6 meses</strong>'; c.append(tit);
   const lugarTab = document.createElement('div'); lugarTab.textContent = 'Carregando...'; c.append(lugarTab);
@@ -230,11 +238,12 @@ async function abrirFichaMG(m) {
   for (let i = 0; i < 6; i++) { meses.unshift(a + '-' + String(mm).padStart(2, '0')); mm--; if (!mm) { mm = 12; a--; } }
   const [ini, , dIni0] = faixaDoMes(meses[0]); const [, fim, , dFim] = faixaDoMes(MG.mes);
   const [vs, avs] = await Promise.all([
-    banco.from('viagens').select('saida_prevista, status, valor_motorista, viagem_passageiros(assinado_em)').eq('motorista_id', m.id)
+    banco.from('viagens').select('saida_prevista, status, valor_motorista, confirmacao, descricao, viagem_passageiros(assinado_em)').eq('motorista_id', m.id)
       .gte('saida_prevista', ini).lt('saida_prevista', fim),
-    banco.from('avulsas').select('data, status, valor_motorista').eq('motorista_id', m.id).gte('data', dIni0).lt('data', dFim),
+    banco.from('avulsas').select('data, hora, status, valor_motorista, confirmacao, origem, destino').eq('motorista_id', m.id).gte('data', dIni0).lt('data', dFim),
   ]);
   const mesDe = (ts) => new Date(new Date(ts).getTime() - 3 * 3600000).toISOString().slice(0, 7);
+  resumoMesMG(resumo, m, (vs.data || []).filter((x) => mesDe(x.saida_prevista) === MG.mes), (avs.data || []).filter((x) => x.data.slice(0, 7) === MG.mes));
   const linhas = meses.map((mes) => {
     const v = (vs.data || []).filter((x) => mesDe(x.saida_prevista) === mes);
     const fe = v.filter((x) => x.status === 5);
@@ -260,6 +269,39 @@ async function abrirFichaMG(m) {
   botao('Fechar', 'cinza', () => { f.innerHTML = ''; });
   c.append(botoes, lugarForm);
   f.scrollIntoView({ behavior: 'smooth' });
+}
+
+// Resumo do mês na ficha: quantos roteiros fez, quantos estão pendentes (passou o horário e ele não confirmou),
+// quantos ele disse que não fez e quantos ainda vão acontecer. Com os valores a pagar ao motorista.
+function resumoMesMG(lugar, m, vs, avs) {
+  const agora = Date.now();
+  const quando = (x) => (x.saida_prevista ? new Date(x.saida_prevista).getTime() : new Date(x.data + 'T' + (x.hora || '00:00') + '-03:00').getTime());
+  const feita = (x) => x.status === 5 || x.status === 'feita';
+  const naoFez = (x) => x.confirmacao === 'nao_fiz' || x.status === 'cancelada';
+  const todas = vs.concat(avs);
+  const g = { feitas: todas.filter(feita), naofeitas: todas.filter((x) => !feita(x) && naoFez(x)),
+    pend: todas.filter((x) => !feita(x) && !naoFez(x) && quando(x) < agora),
+    afazer: todas.filter((x) => !feita(x) && !naoFez(x) && quando(x) >= agora) };
+  const soma = (l) => l.reduce((t, x) => t + Number(x.valor_motorista || 0), 0);
+  lugar.innerHTML = '';
+  const t = document.createElement('p'); t.innerHTML = '<strong></strong>'; t.firstChild.textContent = 'Roteiros em ' + nomeDoMes(MG.mes); lugar.append(t);
+  const grade = document.createElement('div'); grade.className = 'mg-mes-grade'; lugar.append(grade);
+  [['ok', '✔ Feitos', g.feitas, 'a pagar'], ['pend', '⏳ Pendentes', g.pend, 'esperando confirmar'],
+   ['nao', '✖ Não feitos', g.naofeitas, 'fora do pagamento'], ['fut', '📅 A fazer', g.afazer, 'ainda vão acontecer']].forEach(([cl, nome, l, sub]) => {
+    const d = document.createElement('div'); d.className = 'q ' + cl;
+    d.innerHTML = '<span></span><b></b><small></small>';
+    d.querySelector('span').textContent = nome; d.querySelector('b').textContent = l.length;
+    d.querySelector('small').textContent = reais(soma(l)) + ' · ' + sub;
+    grade.append(d);
+  });
+  if (g.pend.length) {
+    const p = document.createElement('div'); p.className = 'pequeno mg-pend-lista';
+    p.textContent = 'Pendentes: ' + g.pend.sort((a, b) => quando(a) - quando(b)).slice(0, 8).map((x) => {
+      const d = new Date(quando(x) - 3 * 3600000).toISOString();
+      return d.slice(8, 10) + '/' + d.slice(5, 7) + ' ' + d.slice(11, 16) + ' ' + (x.descricao || ((x.origem || '?') + ' → ' + (x.destino || '?')));
+    }).join(' · ') + (g.pend.length > 8 ? ' ...' : '');
+    lugar.append(p);
+  }
 }
 
 // AVISO para o motorista: o texto aparece no Início do app dele até ele tocar em "Entendi".

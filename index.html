@@ -119,6 +119,8 @@
           <button type="button" class="olho-senha" data-campo="senha2" aria-label="Mostrar senha"></button>
         </div>
         <label for="nNome">Nome completo</label><input id="nNome" autocomplete="name">
+        <label for="nNasc">Data de nascimento</label><input id="nNasc" type="date" autocomplete="bday">
+        <div class="dica">Ela é usada se você esquecer a senha.</div>
         <label for="nTel">Telefone (WhatsApp)</label><input id="nTel" type="tel" inputmode="tel" placeholder="(71) 99999-9999">
         <label for="nCoop">Cooperativa</label><select id="nCoop"><option value="">Escolha...</option></select>
         <label for="nCidade">Cidade onde você mora</label><input id="nCidade" placeholder="Ex.: Candeias">
@@ -288,9 +290,9 @@
         if (senha.length < 6) { avisar('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
         if (senha !== $('senha2').value) { avisar('As duas senhas não são iguais. Digite de novo.', 'erro'); $('senha2').focus(); return; }
         dados = { nome: $('nNome').value.trim(), telefone: $('nTel').value.trim(), cooperativa_id: $('nCoop').value,
-                  cidade: $('nCidade').value.trim(), bairro: $('nBairro').value.trim() };
-        if (!dados.nome || !dados.telefone || !dados.cooperativa_id || !dados.cidade || !dados.bairro) {
-          avisar('Preencha nome, telefone, cooperativa, cidade e bairro.', 'erro'); return;
+                  cidade: $('nCidade').value.trim(), bairro: $('nBairro').value.trim(), nascimento: $('nNasc').value };
+        if (!dados.nome || !dados.nascimento || !dados.telefone || !dados.cooperativa_id || !dados.cidade || !dados.bairro) {
+          avisar('Preencha nome, data de nascimento, telefone, cooperativa, cidade e bairro.', 'erro'); return;
         }
       }
       $('botao').disabled = true;
@@ -572,7 +574,8 @@
   <script src="cadastros.js?v=conf1"></script>
   <script src="motorista.js?v=mot1"></script>
   <script src="confirmar.js?v=conf1"></script>
-  <script src="motoristas.js?v=link1"></script>
+  <script src="motoristas.js?v=res1"></script>
   <script src="gestor-app.js?v=conf1"></script>
+  <script src="conta.js?v=conta1"></script>
 </body>
 </html>
