@@ -652,7 +652,9 @@ async function abrirVoucher(id) {
 // Grava a mudança da viagem (com o lugar pelo GPS) e o novo status do motorista.
 async function avancarViagem(v, novoStatus, statusMotorista, botao) {
   botao.disabled = true; botao.textContent = 'Salvando...';
-  const pos = await posicao();
+  // Localização só ao INICIAR (saindo de agendada) e ao FINALIZAR a viagem. Nada de rastreamento contínuo.
+  const marco = Number(v.status || 0) <= 1 || novoStatus === 5;
+  const pos = marco ? await posicao() : null;
   const { error } = await banco.from('viagens').update({ status: novoStatus }).eq('id', v.id);
   if (error) { botao.disabled = false; botao.textContent = 'Não deu certo. Tente de novo.'; return; }
   await banco.from('viagem_eventos').insert({ viagem_id: v.id, status: novoStatus, lat: pos && pos.lat, lng: pos && pos.lng });

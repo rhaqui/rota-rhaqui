@@ -144,7 +144,9 @@ function posicao() {
 
 // Muda o status da viagem, grava o evento (hora e lugar) e o status do motorista.
 async function mudarViagem(v, novoStatus, statusMotorista) {
-  const pos = await posicao();
+  // Localização só ao iniciar e ao finalizar a viagem.
+  const marco = Number(v.status || 0) <= 1 || novoStatus === 5;
+  const pos = marco ? await posicao() : null;
   await banco.from('viagens').update({ status: novoStatus }).eq('id', v.id);
   await banco.from('viagem_eventos').insert({ viagem_id: v.id, status: novoStatus, lat: pos && pos.lat, lng: pos && pos.lng });
   await banco.from('perfis').update({ status: statusMotorista, status_desde: new Date().toISOString() }).eq('id', eu);
