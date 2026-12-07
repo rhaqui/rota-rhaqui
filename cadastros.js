@@ -11,7 +11,14 @@ const dinheiro = (v) => (v == null ? 'sem valor' : 'R$ ' + Number(v).toFixed(2).
 const dataBR = (d) => (d ? d.split('-').reverse().join('/') : '');   // "2027-05-08" -> "08/05/2027"
 const cpfBonito = (c) => (c || '').replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
 const DIAS = [['seg a sex', 'Segunda a sexta'], ['seg a sab', 'Segunda a sábado'],
-              ['todos os dias', 'Todos os dias'], ['dias alternados', 'Dias alternados']];
+              ['todos os dias', 'Todos os dias'], ['dias alternados', 'Dias alternados'],
+              ['fins de semana', 'Fins de semana (sáb e dom)'], ['dias escolhidos', 'Dias escolhidos (marque abaixo)']];
+const SEMANA = [[1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'], [6, 'Sáb'], [7, 'Dom']];
+// Periodicidade do roteiro em texto (ex.: "Seg, Qua, Sex").
+function periodicidade(r) {
+  if (r.dias === 'dias escolhidos') return (r.dias_semana || '').split(',').filter(Boolean).map((d) => (SEMANA.find((x) => String(x[0]) === d) || [0, d])[1]).join(', ') || 'dias escolhidos (nenhum marcado)';
+  return (DIAS.find((x) => x[0] === r.dias) || [0, r.dias || ''])[1];
+}
 
 // Busca uma lista no banco para virar as opções de um campo "escolha".
 async function opcoes(tabela, colunas, rotulo, filtro, valorDe) {
@@ -38,6 +45,7 @@ function vencimento(nome, d) {
 const RECEITAS = {
   empresas: {
     titulo: 'Empresas', tabela: 'empresas', ordem: 'nome',
+    aviso: 'Pode cadastrar a empresa mesmo sem roteiro. Os roteiros você coloca depois, em Cadastros → Roteiros.',
     campos: [
       { n: 'nome', r: 'Nome da empresa', obr: true },
       { n: 'cnpj', r: 'CNPJ' },
@@ -49,18 +57,38 @@ const RECEITAS = {
   },
 
   roteiros: {
-    titulo: 'Roteiros', tabela: 'roteiros', ordem: 'apanha', select: '*, empresas(nome)',
+    titulo: 'Roteiros', tabela: 'roteiros', ordem: 'apanha', select: '*, empresas(nome), perfis(nome)',
     campos: [
       { n: 'empresa_id', r: 'Empresa', tipo: 'escolha', obr: true, op: () => opcoes('empresas', 'id, nome', (x) => x.nome) },
       { n: 'origem', r: 'Cidade de origem', tipo: 'escolha', op: CIDADES },
       { n: 'destino', r: 'Cidade de destino (dos passageiros)', tipo: 'escolha', obr: true, op: CIDADES },
       { n: 'apanha', r: 'Hora da apanha', tipo: 'time', obr: true },
       { n: 'retorno', r: 'Hora do retorno (se tiver)', tipo: 'time' },
-      { n: 'dias', r: 'Dias', tipo: 'escolha', obr: true, op: async () => DIAS },
+      { n: 'dias', r: 'Periodicidade', tipo: 'escolha', obr: true, op: async () => DIAS },
+      { n: 'dias_semana', r: 'Quais dias (só para "Dias escolhidos")', tipo: 'semana' },
+      { n: 'qtd_passageiros', r: 'Quantidade de passageiros', tipo: 'number' },
+      { n: 'itinerario', r: 'Itinerário (caminho e paradas, na ordem)', tipo: 'texto' },
+      { n: 'motorista_id', r: 'Motorista fixo (as viagens já nascem com ele)', tipo: 'escolha',
+        op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista').eq('situacao', 'ativo').order('nome')) },
       { n: 'valor', r: 'A RECEBER da empresa por viagem (R$)', tipo: 'number' },
       { n: 'valor_motorista', r: 'A PAGAR ao motorista por viagem (R$)', tipo: 'number' },
       { n: 'ativo', r: 'Roteiro ativo', tipo: 'marcar', padrao: true },
     ],
+    antesDeSalvar: async (novo) => {
+      if (novo.dias === 'dias escolhidos' && !novo.dias_semana) throw new Error('marque os dias da semana do roteiro.');
+      if (novo.dias !== 'dias escolhidos') novo.dias_semana = null;
+      if (novo.qtd_passageiros != null) novo.qtd_passageiros = Math.round(novo.qtd_passageiros);
+    },
+    // Trocou o motorista fixo? Oferece passar também as viagens que ainda não começaram.
+    depoisDeSalvar: async (novo, linha) => {
+      if (linha && (novo.motorista_id || null) !== (linha.motorista_id || null) &&
+          confirm('Passar também as viagens deste roteiro que ainda não começaram para ' + (novo.motorista_id ? 'o novo motorista' : '"sem motorista"') + '?')) {
+        const { data: c } = novo.motorista_id ? await banco.from('carros').select('id').eq('motorista_id', novo.motorista_id).maybeSingle() : { data: null };
+        await banco.from('viagens').update({ motorista_id: novo.motorista_id, carro_id: c ? c.id : null })
+          .eq('roteiro_id', linha.id).lte('status', 1).gte('saida_prevista', new Date().toISOString());
+      }
+      abrirCadastro('roteiros');
+    },
     // Ao escolher origem e destino, puxa os valores da tabela "Valores por trecho".
     aoMontar: (ent) => {
       const aviso = document.createElement('div'); aviso.className = 'pequeno'; ent.valor_motorista.after(aviso);
@@ -77,7 +105,8 @@ const RECEITAS = {
       ent.origem.onchange = puxar; ent.destino.onchange = puxar;
     },
     resumo: (r) => [(r.empresas ? r.empresas.nome : '') + ' x ' + (r.origem ? r.origem + ' → ' : '') + r.destino,
-      'Apanha ' + hora(r.apanha) + (r.retorno ? ' · retorno ' + hora(r.retorno) : '') + ' · ' + r.dias +
+      'Apanha ' + hora(r.apanha) + (r.retorno ? ' · retorno ' + hora(r.retorno) : '') + ' · ' + periodicidade(r) +
+      (r.qtd_passageiros ? ' · ' + r.qtd_passageiros + ' passageiro(s)' : '') + ' · Motorista: ' + (r.perfis ? r.perfis.nome : 'nenhum fixo') +
       (r.ativo === false ? ' · INATIVO' : ''),
       'Receber ' + dinheiro(r.valor) + ' · Pagar motorista ' + dinheiro(r.valor_motorista) +
       (r.valor != null && r.valor_motorista != null ? ' · Sobra ' + dinheiro(r.valor - r.valor_motorista) : '')],
@@ -230,7 +259,8 @@ const COLUNAS = {
   trechos: [['Trecho', (t) => t.origem + ' → ' + t.destino], ['Receber', (t) => dinheiro(t.valor)],
     ['Pagar motorista', (t) => dinheiro(t.valor_motorista)], ['Sobra', (t) => dinheiro(t.valor - t.valor_motorista)]],
   roteiros: [['Empresa', (r) => r.empresas && r.empresas.nome], ['Origem', (r) => r.origem || ''], ['Destino', (r) => r.destino], ['Apanha', (r) => hora(r.apanha)],
-    ['Retorno', (r) => hora(r.retorno)], ['Dias', (r) => r.dias], ['Receber', (r) => dinheiro(r.valor)],
+    ['Retorno', (r) => hora(r.retorno)], ['Periodicidade', (r) => periodicidade(r)], ['Passageiros', (r) => r.qtd_passageiros || ''],
+    ['Motorista fixo', (r) => (r.perfis ? r.perfis.nome : '—')], ['Itinerário', (r) => r.itinerario || ''], ['Receber', (r) => dinheiro(r.valor)],
     ['Pagar motorista', (r) => dinheiro(r.valor_motorista)],
     ['Sobra', (r) => (r.valor != null && r.valor_motorista != null ? dinheiro(r.valor - r.valor_motorista) : '')], ['Ativo', (r) => simNao(r.ativo)]],
   passageiros: [['Nome', (p) => p.nome], ['Empresa', (p) => p.empresas && p.empresas.nome],
@@ -360,6 +390,10 @@ async function abrirFormulario(nome, linha, lugar) {
       for (const [v, t] of await c.op()) el.append(new Option(t, v));
     } else if (c.tipo === 'marcar') {
       el = document.createElement('input'); el.type = 'checkbox';
+    } else if (c.tipo === 'texto') {
+      el = document.createElement('textarea'); el.rows = 3; el.style.width = '100%';
+    } else if (c.tipo === 'semana') {
+      el = document.createElement('input'); el.type = 'hidden';
     } else {
       el = document.createElement('input');
       el.type = c.tipo || 'text';
@@ -376,6 +410,18 @@ async function abrirFormulario(nome, linha, lugar) {
     } else {
       const caixa = document.createElement('div');
       const l = document.createElement('label'); l.htmlFor = id; l.textContent = c.r + (c.obr ? ' *' : ''); caixa.append(l, el); grade.append(caixa);
+      if (c.tipo === 'semana') {
+        // 7 quadradinhos (Seg a Dom); o valor guardado fica "1,3,5".
+        const fila = document.createElement('div'); fila.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:4px';
+        const marcados = new Set(String(el.value || '').split(',').filter(Boolean));
+        for (const [n, t] of SEMANA) {
+          const w = document.createElement('label'); w.className = 'marcar'; w.style.margin = '0';
+          const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = n; cb.checked = marcados.has(String(n));
+          cb.onchange = () => { el.value = [...fila.querySelectorAll('input:checked')].map((x) => x.value).join(','); };
+          w.append(cb, document.createTextNode(t)); fila.append(w);
+        }
+        caixa.append(fila);
+      }
     }
     entradas[c.n] = el;
   }

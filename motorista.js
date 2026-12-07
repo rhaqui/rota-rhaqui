@@ -482,6 +482,49 @@ function blocoMeusDocumentos(onde, espera) {
   };
 }
 
+// ---------- APRESENTAÇÃO AO PASSAGEIRO NOVO ----------
+// Texto pronto (dá para mudar antes de mandar): nome do motorista, carro, e pede para o
+// passageiro confirmar o local de apanha e o horário. Envia pelo WhatsApp ou copia.
+async function apresentarMot(info, v) {
+  const [{ data: coop }, { data: car }] = await Promise.all([
+    banco.from('cooperativas').select('nome').maybeSingle(),
+    banco.from('carros').select('modelo, placa').eq('motorista_id', eu).maybeSingle(),
+  ]);
+  const dt = new Date(v.saida_prevista);
+  const dia = dt.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Bahia' });
+  const primeiro = (info.nome || '').split(' ')[0];
+  const texto = 'Olá' + (primeiro ? ', ' + primeiro : '') + '! Tudo bem?\n' +
+    'Sou ' + perfil.nome + ', motorista da ' + ((coop && coop.nome) || 'cooperativa') + '. Vou fazer o seu transporte' +
+    (v.empresas && v.empresas.nome ? ' para a ' + v.empresas.nome : '') + '.\n' +
+    (car ? '🚗 Meu carro: ' + (car.modelo || '') + ' · placa ' + car.placa + '\n' : '') +
+    '\nPor favor, confirme para mim:\n' +
+    '📍 Local de apanha: ' + (info.endereco || '(me mande seu endereço)') + '\n' +
+    '🕐 Horário: ' + dia + ', às ' + horaDe(v.saida_prevista) + '\n\n' +
+    'Está certo? Responda SIM ou me mande o endereço/horário correto. Obrigado!';
+
+  const fundo = document.createElement('div');
+  fundo.style.cssText = 'position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.45);display:flex;align-items:flex-end';
+  const caixa = document.createElement('div');
+  caixa.style.cssText = 'background:#fff;width:100%;border-radius:22px 22px 0 0;padding:16px;max-height:90vh;overflow:auto';
+  caixa.innerHTML = '<strong style="font-size:17px">👋 Apresentação para o passageiro</strong>' +
+    '<div class="pequeno" style="margin:4px 0 8px">Texto pronto. Pode mudar o que quiser antes de enviar.</div>' +
+    '<textarea rows="11" style="width:100%;font-size:14px"></textarea>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="zap">Enviar no WhatsApp</button>' +
+    '<button type="button" class="botao2 copiar">Copiar texto</button><button type="button" class="botao2 fechar">Fechar</button></div><div class="pequeno msg"></div>';
+  const ta = caixa.querySelector('textarea'); ta.value = texto;
+  const tel = String(info.telefone || '').replace(/\D/g, '');
+  const zap = caixa.querySelector('.zap');
+  if (!tel) { zap.disabled = true; zap.textContent = 'Passageiro sem telefone'; }
+  zap.onclick = () => window.open('https://wa.me/' + (tel.length <= 11 ? '55' + tel : tel) + '?text=' + encodeURIComponent(ta.value), '_blank', 'noopener');
+  caixa.querySelector('.copiar').onclick = async () => {
+    try { await navigator.clipboard.writeText(ta.value); caixa.querySelector('.msg').textContent = 'Texto copiado!'; }
+    catch (e) { ta.select(); caixa.querySelector('.msg').textContent = 'Selecionei o texto: copie e cole.'; }
+  };
+  caixa.querySelector('.fechar').onclick = () => fundo.remove();
+  fundo.onclick = (e) => { if (e.target === fundo) fundo.remove(); };
+  fundo.append(caixa); document.body.append(fundo);
+}
+
 // ---------- VOUCHER (tela cheia ao tocar numa viagem) ----------
 async function abrirVoucher(id) {
   let tela = $('telaVoucher');
@@ -522,6 +565,18 @@ async function abrirVoucher(id) {
   vc.querySelector('.num').textContent = v.numero || v.id.slice(0, 5).toUpperCase();
   tela.append(vc);
 
+  // Itinerário do roteiro (caminho e paradas), quando o gestor preencheu.
+  if (v.roteiro_id) {
+    const lugarIt = document.createElement('div'); tela.append(lugarIt);
+    banco.from('roteiros').select('itinerario, qtd_passageiros').eq('id', v.roteiro_id).maybeSingle().then(({ data: ro }) => {
+      if (!ro || (!ro.itinerario && !ro.qtd_passageiros)) return;
+      secao(lugarIt, 'Itinerário');
+      const d = document.createElement('div'); d.className = 'pas'; d.style.whiteSpace = 'pre-line';
+      d.textContent = (ro.itinerario || '') + (ro.qtd_passageiros ? (ro.itinerario ? '\n' : '') + '👥 ' + ro.qtd_passageiros + ' passageiro(s) previstos' : '');
+      lugarIt.append(d);
+    });
+  }
+
   // Passageiros: Embarcou / Faltou / Assinar / Ligar.
   secao(tela, 'Passageiros');
   const ps = v.viagem_passageiros || [];
@@ -541,6 +596,7 @@ async function abrirVoucher(id) {
     b('Embarcou', p.presente === true ? 'sim' : '', () => marcar({ presente: true, embarcou_em: new Date().toISOString() }));
     b('Faltou', p.presente === false ? 'nao' : '', () => marcar({ presente: false }));
     if (info.telefone) { const a = document.createElement('a'); a.href = 'tel:' + info.telefone; a.textContent = '📞 Ligar'; bts.append(a); }
+    b('👋 Apresentar', '', () => apresentarMot(info, v));
     tela.append(d);
   }
 
