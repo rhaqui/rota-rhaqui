@@ -18,7 +18,8 @@
     '.g-tranca{background:#fff;border-radius:22px;padding:22px 18px;text-align:center;margin-top:12px}' +
     '.g-tranca .cad{font-size:40px}.g-tranca b{display:block;font:700 17px "Sora",sans-serif;color:var(--verde);margin:6px 0}' +
     '.g-tranca p{color:var(--suave);font-size:13.5px;margin:0 0 14px}' +
-    '.g-links{display:flex;justify-content:flex-end;gap:16px;margin-top:8px;font-size:13px}.g-links a{color:var(--teal);font-weight:700;cursor:pointer}' +
+    '.g-links{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:13px}.g-links a{color:var(--teal);font-weight:700;cursor:pointer}' +
+    '.g-esqueci{display:block;margin-top:10px;color:var(--teal);font-weight:700;font-size:13px;cursor:pointer}' +
     '.g-pgto{display:flex;align-items:center;gap:12px;background:#fff;border-radius:20px;padding:12px 14px;margin-top:12px}' +
     '.g-pgto .ic.dia{width:44px;height:44px;flex:none;border-radius:14px;background:#E58A1F;color:#fff;display:grid;place-items:center;font:700 19px "Sora",sans-serif}.g-pgto .tx{flex:1}.g-pgto b{color:var(--verde);font-size:15px}.g-pgto small{display:block;color:var(--suave);font-size:12.5px}' +
     '.g-pgto button{width:auto;margin:0;padding:8px 14px;font-size:12.5px;text-transform:none;letter-spacing:0}' +
@@ -99,11 +100,18 @@ async function pedirSenhaValores(depois) {
       : 'O que a cooperativa recebe das empresas fica escondido na visão do gestor. Só quem souber esta senha vê. Mínimo 4 caracteres.'));
   const s1 = campoSenha(tem ? 'Senha dos valores' : 'Senha nova'); cx.append(s1);
   const s2 = campoSenha('Repita a senha nova'); if (!tem) cx.append(s2);
+  // Na criação: e-mail para recuperar a senha se alguém esquecer.
+  const em = gEl('input'); em.type = 'email'; em.placeholder = 'E-mail para recuperar a senha'; em.autocomplete = 'email';
+  if (!tem) cx.append(em);
   const msg = gEl('p', 'pequeno'); msg.style.color = 'var(--erro)';
   const bts = gEl('div', 'botoes');
   const ok = gEl('button', null, tem ? 'Ver valores' : 'Criar senha'); ok.type = 'button';
   const nao = gEl('button', 'cinza', 'Cancelar'); nao.type = 'button'; nao.onclick = () => fundo.remove();
   bts.append(nao, ok); cx.append(bts, msg);
+  if (tem) {
+    const esq = gEl('a', 'g-esqueci', 'Esqueci a senha'); esq.onclick = () => { fundo.remove(); esqueciSenhaValores(depois); };
+    cx.append(esq);
+  }
   setTimeout(() => s1.focus(), 50);
   const confirmar = async () => {
     msg.textContent = 'Conferindo...'; ok.disabled = true;
@@ -114,7 +122,8 @@ async function pedirSenhaValores(depois) {
     } else {
       if (s1.value.length < 4) { ok.disabled = false; msg.textContent = 'A senha precisa ter pelo menos 4 caracteres.'; return; }
       if (s1.value !== s2.value) { ok.disabled = false; msg.textContent = 'As duas senhas não são iguais.'; return; }
-      const { data: r } = await banco.rpc('valores_definir', { atual: null, nova: s1.value });
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em.value.trim())) { ok.disabled = false; msg.textContent = 'Digite um e-mail válido para recuperar a senha.'; return; }
+      const { data: r } = await banco.rpc('valores_definir', { atual: null, nova: s1.value, email: em.value.trim() });
       ok.disabled = false;
       if (r !== 'ok') { msg.textContent = 'Não deu certo (' + r + ').'; return; }
     }
@@ -144,6 +153,79 @@ function trocarSenhaValores() {
   };
 }
 
+// Esqueci a senha: manda um código de 6 números para o e-mail cadastrado e cria uma senha nova.
+const RESPOSTA_COD = {
+  sem_email: 'Não há e-mail de recuperação cadastrado. Fale com o suporte RHAqui.', sem_senha: 'Ainda não existe senha: crie uma.',
+  espere: 'Espere 1 minuto para pedir outro código.', envio_nao_configurado: 'O envio de e-mail ainda não foi ligado. Fale com o suporte RHAqui.',
+  codigo_vencido: 'O código venceu (vale 15 minutos). Peça outro.', muitas_tentativas: 'Muitas tentativas erradas. Peça outro código.',
+  codigo_errado: 'Código errado.', curta: 'A senha precisa ter pelo menos 4 caracteres.',
+};
+async function esqueciSenhaValores(depois) {
+  const { data: mail } = await banco.rpc('valores_email');
+  const [fundo, cx] = caixaNaTela('g-senha');
+  cx.append(gEl('div', 'cad', '📧'), gEl('b', null, 'Recuperar a senha dos valores'));
+  const msg = gEl('p', 'pequeno'); msg.style.color = 'var(--erro)';
+  if (!mail) {
+    cx.append(gEl('p', 'pequeno', RESPOSTA_COD.sem_email));
+    const f = gEl('button', 'cinza', 'Fechar'); f.type = 'button'; f.onclick = () => fundo.remove(); cx.append(f); return;
+  }
+  cx.append(gEl('p', 'pequeno', 'Vamos mandar um código de 6 números para ' + mail + '. Ele vale 15 minutos.'));
+  const enviar = gEl('button', null, 'Enviar código'); enviar.type = 'button';
+  const etapa2 = gEl('div'); etapa2.hidden = true;
+  const cod = gEl('input'); cod.inputMode = 'numeric'; cod.maxLength = 6; cod.placeholder = 'Código de 6 números'; cod.autocomplete = 'one-time-code';
+  const n1 = campoSenha('Senha nova'), n2 = campoSenha('Repita a senha nova');
+  const bts = gEl('div', 'botoes');
+  const nao = gEl('button', 'cinza', 'Cancelar'); nao.type = 'button'; nao.onclick = () => fundo.remove();
+  const ok = gEl('button', null, 'Salvar senha nova'); ok.type = 'button';
+  bts.append(nao, ok); etapa2.append(cod, n1, n2, bts);
+  const reenviar = gEl('a', 'g-esqueci', 'Mandar outro código');
+  cx.append(enviar, etapa2, msg);
+  const pedir = async () => {
+    enviar.disabled = true; msg.style.color = 'var(--suave)'; msg.textContent = 'Enviando...';
+    const { data: r, error } = await banco.rpc('valores_pedir_codigo');
+    enviar.disabled = false; msg.style.color = 'var(--erro)';
+    if (error || r !== 'ok') { msg.textContent = error ? 'Não deu certo: ' + error.message : (RESPOSTA_COD[r] || r); return; }
+    enviar.hidden = true; etapa2.hidden = false; msg.style.color = 'var(--suave)';
+    msg.textContent = 'Código enviado para ' + mail + '. Olhe também a caixa de spam.';
+    if (!reenviar.isConnected) cx.append(reenviar);
+    cod.focus();
+  };
+  enviar.onclick = pedir; reenviar.onclick = pedir;
+  ok.onclick = async () => {
+    msg.style.color = 'var(--erro)';
+    if (!/^\d{6}$/.test(cod.value.trim())) { msg.textContent = 'Digite os 6 números do código.'; return; }
+    if (n1.value.length < 4) { msg.textContent = RESPOSTA_COD.curta; return; }
+    if (n1.value !== n2.value) { msg.textContent = 'As duas senhas não são iguais.'; return; }
+    ok.disabled = true;
+    const { data: r, error } = await banco.rpc('valores_redefinir', { codigo: cod.value.trim(), nova: n1.value });
+    ok.disabled = false;
+    if (error || r !== 'ok') { msg.textContent = error ? 'Não deu certo: ' + error.message : (RESPOSTA_COD[r] || r); return; }
+    liberarValores(true); fundo.remove(); alert('Senha nova salva.'); if (depois) depois();
+  };
+}
+
+// E-mail de recuperação: ver para onde vai e trocar (precisa da senha atual).
+async function emailRecuperacaoValores() {
+  const { data: mail } = await banco.rpc('valores_email');
+  const [fundo, cx] = caixaNaTela('g-senha');
+  cx.append(gEl('div', 'cad', '📧'), gEl('b', null, 'E-mail de recuperação'),
+    gEl('p', 'pequeno', mail ? 'Hoje o código vai para ' + mail + '.' : 'Ainda não tem e-mail cadastrado. Cadastre para poder recuperar a senha.'));
+  const a = campoSenha('Senha dos valores (atual)');
+  const em = gEl('input'); em.type = 'email'; em.placeholder = 'E-mail novo'; em.autocomplete = 'email';
+  const msg = gEl('p', 'pequeno'); msg.style.color = 'var(--erro)';
+  const bts = gEl('div', 'botoes');
+  const nao = gEl('button', 'cinza', 'Cancelar'); nao.type = 'button'; nao.onclick = () => fundo.remove();
+  const ok = gEl('button', null, 'Salvar e-mail'); ok.type = 'button';
+  bts.append(nao, ok); cx.append(a, em, bts, msg);
+  ok.onclick = async () => {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em.value.trim())) { msg.textContent = 'Digite um e-mail válido.'; return; }
+    const { data: r } = await banco.rpc('valores_definir', { atual: a.value, nova: a.value, email: em.value.trim() });
+    if (r === 'senha_errada') { msg.textContent = 'A senha atual está errada.'; return; }
+    if (r !== 'ok') { msg.textContent = 'Não deu certo (' + r + ').'; return; }
+    fundo.remove(); alert('E-mail de recuperação salvo.'); abrirAbaGestor(GA.aba);
+  };
+}
+
 // Tela de "valores ocultos" (aba Contas > A receber).
 function gTelaTrancada(onde) {
   const t = gEl('div', 'g-tranca');
@@ -158,7 +240,15 @@ function gLinksSenha(onde) {
   const d = gEl('div', 'g-links');
   const esc = gEl('a', null, '🔒 Esconder de novo'); esc.onclick = () => { liberarValores(false); abrirAbaGestor(GA.aba); };
   const tro = gEl('a', null, 'Trocar senha'); tro.onclick = trocarSenhaValores;
-  d.append(esc, tro); onde.append(d);
+  const mail = gEl('a', null, 'E-mail de recuperação'); mail.onclick = emailRecuperacaoValores;
+  d.append(esc, tro, mail); onde.append(d);
+  // Sem e-mail de recuperação: aviso laranja para cadastrar.
+  banco.rpc('valores_email').then(({ data, error }) => {
+    if (error || data) return;
+    const av = gEl('div', 'g-alerta'); av.style.marginTop = '8px';
+    av.innerHTML = '<div class="ic">📧</div><div><b>Cadastre o e-mail de recuperação</b><small>Para receber um código se esquecer a senha dos valores.</small></div><span class="ir">Cadastrar ›</span>';
+    av.onclick = emailRecuperacaoValores; d.after(av);
+  });
 }
 
 // =====================================================================
