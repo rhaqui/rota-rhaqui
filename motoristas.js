@@ -278,6 +278,7 @@ function desenharListaMG() {
     ['', (m) => fotoMG(m)],
     ['Nome', (m) => m.nome],
     ['Situação', (m) => SITUACAO[m.situacao] || m.situacao],
+    ['Suspenso', (m) => (typeof suspensoNoDia === 'function' && suspensoNoDia(m) ? '🚫 até ' + dataBR(m.suspenso_ate) : '')],
     ['Agora', (m) => (m.situacao === 'ativo' ? STATUS_MOT[m.status] || '' : '')],
     ['Cidade', (m) => m.cidade || '—'],
     ['Bairro', (m) => m.bairro || '—'],
@@ -307,6 +308,12 @@ async function abrirFichaMG(m) {
   txt.querySelectorAll('.pequeno')[1].textContent = '📍 ' + ([m.bairro, m.cidade].filter(Boolean).join(', ') || 'cidade e bairro não informados') +
     ' · ' + (m.carro ? m.carro.modelo + ' · ' + m.carro.placa : 'sem carro');
   cab.append(fotoMG(m), txt); c.append(cab);
+  // Suspenso: faixa vermelha com a data e o motivo (gestao.js).
+  if (typeof suspensoNoDia === 'function' && suspensoNoDia(m)) {
+    const s = document.createElement('div'); s.className = 'g-susp';
+    s.textContent = '🚫 Suspenso até ' + dataBR(m.suspenso_ate) + (m.suspenso_motivo ? ' · Motivo: ' + m.suspenso_motivo : '');
+    c.append(s);
+  }
 
   const docs = document.createElement('div'); docs.className = 'mg-docs';
   docs.append(docMG(m.cnh_foto, 'CNH', true), docMG(m.crlv, 'CRLV', true)); c.append(docs);
@@ -349,6 +356,10 @@ async function abrirFichaMG(m) {
   if (m.situacao === 'inativo' || m.situacao === 'recusado') botao('Reativar', '', () => mudarSituacaoMG(m, 'ativo'));
   const lugarForm = document.createElement('div');
   if (m.situacao === 'ativo') botao('📣 Enviar aviso', '', () => formAvisoMG(m, lugarForm));
+  if (m.situacao === 'ativo' && typeof formSuspenderMG === 'function') {
+    if (suspensoNoDia(m)) botao('▶ Tirar suspensão', '', () => tirarSuspensaoMG(m));
+    else botao('🚫 Suspender por um tempo', 'perigo', () => formSuspenderMG(m, lugarForm));
+  }
   botao('Editar dados', 'cinza', () => abrirFormulario('motoristas', m, lugarForm));
   botao('Fechar', 'cinza', () => { f.innerHTML = ''; });
   c.append(botoes, lugarForm);

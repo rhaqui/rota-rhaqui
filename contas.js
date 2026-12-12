@@ -56,6 +56,9 @@ async function gerarRelatorio() {
   cab.innerHTML = '<img src="/img/rhaqui_logo_verde.webp" alt="RHAqui" style="height:22px"><h3></h3><div class="pequeno"></div>';
   rel.append(cab);
 
+  if (tipo.startsWith('empresa:') && typeof valoresOcultos === 'function' && valoresOcultos()) {
+    rel.innerHTML = '<p class="pequeno">🔒 Valores a receber ocultos. Digite a senha dos valores em Contas › A receber.</p>'; return;
+  }
   if (tipo.startsWith('empresa:')) {
     // ---------- A RECEBER DA EMPRESA ----------
     const empresaId = tipo.slice(8);
@@ -92,6 +95,10 @@ async function gerarRelatorio() {
       .eq('status', 5).gte('saida_prevista', ini).lt('saida_prevista', fim);
     const { data: avs } = await banco.from('avulsas').select('valor_motorista, perfis(nome)')
       .eq('status', 'feita').gte('data', d1).lt('data', d2);
+    // Antecipações já pagas deste mês (saem do pagamento do dia combinado).
+    const { data: ants } = await banco.from('antecipacoes').select('valor, taxa, perfis(nome)').eq('mes', d1).eq('status', 'paga');
+    const antPor = {};
+    for (const a of ants || []) { const n = a.perfis ? a.perfis.nome : '?'; antPor[n] = (antPor[n] || 0) + Number(a.valor); }
     // Soma por motorista.
     const por = {};
     const somar = (nome, campo, valor) => {
@@ -103,14 +110,18 @@ async function gerarRelatorio() {
     for (const v of viagens || []) somar(v.perfis ? v.perfis.nome : (v.motorista_nome || 'Sem motorista'), 'viagens', v.valor_motorista);
     for (const a of avs || []) somar(a.perfis ? a.perfis.nome : 'Sem motorista', 'avulsas', a.valor_motorista);
     const linhas = Object.entries(por).sort().map(([nome, x]) => [nome, x.viagens, x.avulsas,
-      x.semValor ? x.semValor + ' sem valor' : '', Number(x.valorViagens + x.valorAvulsas)]);
-    const total = tabela(rel, 'Resumo por motorista', ['Motorista', 'Viagens', 'Avulsas', 'Atenção', 'A pagar'], linhas);
+      x.semValor ? x.semValor + ' sem valor' : '', reais(x.valorViagens + x.valorAvulsas), antPor[nome] ? '− ' + reais(antPor[nome]) : '',
+      Number(x.valorViagens + x.valorAvulsas - (antPor[nome] || 0))]);
+    const total = tabela(rel, 'Resumo por motorista', ['Motorista', 'Viagens', 'Avulsas', 'Atenção', 'Ganhou', 'Antecipado', 'A pagar no dia'], linhas);
     if (linhas.some((l) => l[3])) {
       const p = document.createElement('p'); p.className = 'pequeno';
       p.textContent = 'Atenção: há viagens sem "valor a pagar ao motorista". Preencha o valor no roteiro (vale para as próximas viagens).';
       rel.append(p);
     }
-    resumoFinal(rel, [['TOTAL A PAGAR', total]]);
+    const totalAnt = (ants || []).reduce((t, a) => t + Number(a.valor), 0);
+    const taxas = (ants || []).reduce((t, a) => t + Number(a.taxa), 0);
+    resumoFinal(rel, totalAnt ? [['Ganhos dos motoristas', total + totalAnt], ['Já antecipado', -totalAnt], ['Taxas de antecipação (cooperativa)', taxas],
+      ['TOTAL A PAGAR NO DIA DO PAGAMENTO', total]] : [['TOTAL A PAGAR', total]]);
   }
 }
 

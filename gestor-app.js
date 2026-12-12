@@ -313,6 +313,7 @@ async function gTelaInicio(app) {
 
   // Avisos
   const alerta = (classe, icone, titulo, sub, aoClicar) => {
+    const okAntes = avisos.querySelector('.g-ok'); if (okAntes) okAntes.remove();   // chegou um aviso: tira o "Tudo em dia"
     const a = gEl('div', 'g-alerta ' + classe);
     a.innerHTML = '<div class="ic">' + icone + '</div><div><b></b><small></small></div><span class="ir">Ver ›</span>';
     a.querySelector('b').textContent = titulo; a.querySelector('small').textContent = sub; a.onclick = aoClicar;
@@ -324,6 +325,11 @@ async function gTelaInicio(app) {
   banco.from('avulsas').select('passageiro_nome, empresas(nome)').eq('status', 'pedida').then(({ data: ped }) => {
     if (ped && ped.length && GA.aba === 'inicio') alerta('', GICONES.alerta, ped.length + (ped.length > 1 ? ' pedidos de viagem avulsa' : ' pedido de viagem avulsa'),
       ped.slice(0, 3).map((x) => (x.empresas ? x.empresas.nome + ': ' : '') + (x.passageiro_nome || '')).join(' · '), () => gAbrirAvulsas());
+  });
+  // Pedidos de antecipação dos motoristas (gestao.js).
+  banco.from('antecipacoes').select('valor, perfis(nome)').eq('status', 'pedida').then(({ data: ant }) => {
+    if (ant && ant.length && GA.aba === 'inicio') alerta('', GICONES.pagar, ant.length + (ant.length > 1 ? ' pedidos de antecipação' : ' pedido de antecipação'),
+      ant.slice(0, 3).map((x) => (x.perfis ? x.perfis.nome.split(' ')[0] : '') + ' ' + gv(x.valor)).join(' · '), () => { GA.conta = 'pagar'; abrirAbaGestor('contas'); });
   });
   const dias = (d) => Math.round((new Date(d + 'T12:00:00Z') - new Date(hoje + 'T12:00:00Z')) / 86400000);
   const quando = (d) => (dias(d) < 0 ? 'venceu em ' + dataBR(d) : dias(d) === 0 ? 'vence hoje' : 'vence em ' + dias(d) + ' dia(s)');
@@ -345,9 +351,11 @@ async function gTelaInicio(app) {
   [[vh.length, 'viagens'], [st.filter((s) => s === 'em_rota').length, 'em rota agora'], [st.filter((s) => s === 'disponivel').length, 'motoristas livres']]
     .forEach(([n, t]) => { const k = gEl('div', 'g-kpi'); k.append(gEl('b', null, n), gEl('small', null, t)); kpis.append(k); });
 
-  // Mês
+  // Mês (o A RECEBER só aparece com a senha dos valores: gestao.js)
+  const cartaoRec = gCartaoMes('rec', GICONES.receber, 'A receber das empresas', T.receber, 'Viagens', T.viagens + T.avulsas, () => { GA.conta = 'receber'; abrirAbaGestor('contas'); });
+  if (valoresOcultos()) { cartaoRec.querySelector('.val').textContent = 'R$ •••• 🔒'; cartaoRec.onclick = () => pedirSenhaValores(() => abrirAbaGestor('inicio')); }
   mes.append(
-    gCartaoMes('rec', GICONES.receber, 'A receber das empresas', T.receber, 'Viagens', T.viagens + T.avulsas, () => { GA.conta = 'receber'; abrirAbaGestor('contas'); }),
+    cartaoRec,
     gCartaoMes('pag', GICONES.pagar, 'A pagar aos motoristas', T.pagar, 'Motoristas', Object.keys(T.motoristas).length, () => { GA.conta = 'pagar'; abrirAbaGestor('contas'); }));
 
   // Próximas viagens (as que ainda não terminaram)
@@ -363,6 +371,11 @@ function gTelaViagens(app) {
   av.innerHTML = '<span class="ic">🎁</span><span class="tx"><b>Viagem avulsa (benefício)</b><small>Pedidos das empresas, link de solicitação e motorista</small></span><i hidden></i>';
   av.onclick = () => gAbrirAvulsas();
   app.append(av);
+  // Viagem fora dos roteiros (gestao.js).
+  const ex = gEl('button', 'g-extra'); ex.type = 'button';
+  ex.innerHTML = '<span class="ic">➕</span><span class="tx"><b>Viagem extra (fora do roteiro)</b><small>Criar uma viagem só para um dia: hora extra, troca de turno, reforço</small></span>';
+  ex.onclick = () => gAbrirViagemExtra();
+  app.append(ex);
   banco.from('avulsas').select('id', { count: 'exact', head: true }).eq('status', 'pedida').then(({ count }) => {
     if (count) { const i = av.querySelector('i'); i.hidden = false; i.textContent = count + (count > 1 ? ' pedidos novos' : ' pedido novo'); }
   });
@@ -420,7 +433,7 @@ listarViagensDoDia = async function () {
   const [r, motsR, carrosR] = await Promise.all([
     banco.from('viagens').select('*, perfis(nome), viagem_passageiros(presente, assinado_em, passageiros(nome))')
       .gte('saida_prevista', ini).lte('saida_prevista', fim).order('saida_prevista'),
-    banco.from('perfis').select('id, nome, status, situacao').eq('papel', 'motorista').order('nome'),
+    banco.from('perfis').select('*').eq('papel', 'motorista').order('nome'),
     banco.from('carros').select('id, motorista_id'),
   ]);
   if (r.error) { lista.textContent = 'Não deu certo: ' + r.error.message; return; }
@@ -429,7 +442,7 @@ listarViagensDoDia = async function () {
   // Resumo do dia
   const rec = viagens.reduce((t, v) => t + Number(v.valor || 0), 0), pag = viagens.reduce((t, v) => t + Number(v.valor_motorista || 0), 0);
   const k = gEl('div', 'g-kpis'); k.style.marginTop = '12px';
-  [[viagens.length, 'viagens'], [gv(rec).replace(',00', ''), 'a receber'], [gv(pag).replace(',00', ''), 'a pagar']].forEach(([n, t], i) => {
+  [[viagens.length, 'viagens'], [gvr(rec).replace(',00', ''), 'a receber'], [gv(pag).replace(',00', ''), 'a pagar']].forEach(([n, t], i) => {
     const d = gEl('div', 'g-kpi'); const b = gEl('b', null, n); if (i) b.style.cssText = 'font-size:16px;line-height:28px';
     d.append(b, gEl('small', null, t)); k.append(d);
   });
@@ -442,7 +455,12 @@ listarViagensDoDia = async function () {
     // Escolher o motorista no próprio cartão: grava o motorista e o carro dele.
     const sel = gEl('select'); sel.setAttribute('aria-label', 'Motorista');
     sel.append(new Option(v.motorista_nome || '⚠ Escolher motorista...', ''));
-    for (const m of mots) sel.append(new Option((ICONE[m.status] || '') + ' ' + m.nome, m.id));
+    for (const m of mots) {
+      // Motorista suspenso nesse dia aparece apagado (não dá para escolher).
+      const susp = suspensoNoDia(m, $('vDia').value);
+      const o = new Option((susp ? '🚫' : ICONE[m.status] || '') + ' ' + m.nome + (susp ? ' (suspenso até ' + dataLonga(m.suspenso_ate) + ')' : ''), m.id);
+      o.disabled = susp && m.id !== v.motorista_id; sel.append(o);
+    }
     sel.value = v.motorista_id || '';
     sel.disabled = v.status >= 5;
     sel.onchange = async () => {
@@ -456,7 +474,7 @@ listarViagensDoDia = async function () {
     const pas = (v.viagem_passageiros || []).map((p) => (p.passageiros ? p.passageiros.nome.split(' ')[0] : '') +
       (p.presente === false ? ' (faltou)' : p.assinado_em ? ' ✔' : '')).filter(Boolean).join(', ') || v.passageiros_texto;
     if (pas) meio.append(gEl('div', 'pas', '👥 ' + pas));
-    const din = gEl('div', 'din'); din.append('Receber '); din.append(gEl('b', null, gv(v.valor))); din.append(' · Pagar '); din.append(gEl('b', null, gv(v.valor_motorista)));
+    const din = gEl('div', 'din'); din.append('Receber '); din.append(gEl('b', null, gvr(v.valor))); din.append(' · Pagar '); din.append(gEl('b', null, gv(v.valor_motorista)));
     meio.append(din);
     if (v.status === 0) {
       const a = gEl('a', null, 'cancelar');
@@ -485,11 +503,14 @@ async function gTelaContas(app) {
   const ant = gEl('button', null, '‹'); ant.type = 'button'; ant.onclick = () => mudar(-1);
   const prox = gEl('button', null, '›'); prox.type = 'button'; prox.onclick = () => mudar(1);
   nav.append(ant, gEl('span', null, nomeDoMes(GA.mes)), prox); app.append(nav);
+  const receber = GA.conta === 'receber';
+  // A RECEBER só com a senha dos valores (gestao.js).
+  if (receber && valoresOcultos()) { gTelaTrancada(app); return; }
+  if (receber) gLinksSenha(app);
   const corpo = gEl('div', null); corpo.append(gEl('p', 'pequeno', 'Somando...')); app.append(corpo);
   const T = await gTotaisMes(GA.mes);
   if (GA.aba !== 'contas') return;
   corpo.innerHTML = '';
-  const receber = GA.conta === 'receber';
   const tot = gEl('div', 'g-total' + (receber ? '' : ' pag'));
   tot.append(gEl('small', null, receber ? 'Total a receber no mês' : 'Total a pagar no mês'), gEl('b', null, gv(receber ? T.receber : T.pagar)));
   const lin = gEl('div', 'lin');
@@ -497,13 +518,17 @@ async function gTelaContas(app) {
   lin.append(gEl('span', null, receber ? T.viagens + ' viagens · ' + empresasComValor.length + ' empresa(s)' : T.viagens + ' viagens · ' + Object.keys(T.motoristas).length + ' motorista(s)'),
     gEl('span', null, T.avulsas + ' avulsa(s)'));
   tot.append(lin); corpo.append(tot);
+  // A PAGAR: dia do pagamento, pedidos de antecipação e saldo do dia do pagamento (gestao.js).
+  const antecipado = receber ? {} : await gBlocoPagar(corpo, GA.mes, T.pagar);
+  if (GA.aba !== 'contas') return;
   if (!receber && T.semValor) corpo.append(gEl('p', 'pequeno', '⚠ ' + T.semValor + ' viagem(ns) sem "valor a pagar ao motorista". Preencha o valor no roteiro.'));
   gSecao(corpo, receber ? 'Por empresa' : 'Por motorista');
   const itens = receber ? Object.values(T.empresas) : Object.values(T.motoristas).sort((a, b) => a.nome.localeCompare(b.nome));
   if (!itens.length) corpo.append(gEl('div', 'g-ok', 'Nada neste mês.'));
   for (const x of itens) {
     const l = gEl('div', 'g-l');
-    const tx = gEl('div', 'tx'); tx.append(gEl('b', null, x.nome), gEl('small', null, x.viagens + ' viagem(ns)' + (x.avulsas ? ' · ' + x.avulsas + ' avulsa(s)' : '') + (x.semValor ? ' · ' + x.semValor + ' sem valor' : '')));
+    const tx = gEl('div', 'tx'); tx.append(gEl('b', null, x.nome), gEl('small', null, x.viagens + ' viagem(ns)' + (x.avulsas ? ' · ' + x.avulsas + ' avulsa(s)' : '') + (x.semValor ? ' · ' + x.semValor + ' sem valor' : '') +
+      (antecipado[x.nome] ? ' · antecipado ' + gv(antecipado[x.nome]) : '')));
     const dir = gEl('div', 'dir'); dir.append(gEl('b', null, gv(x.total)), gEl('span', 'g-pill', 'Ver relatório ›'));
     l.append(gEl('div', 'av', gIniciais(x.nome)), tx, dir);
     l.onclick = () => gRelatorio(receber ? 'empresa:' + x.id : 'motoristas');
@@ -516,6 +541,7 @@ async function gTelaContas(app) {
 
 // Mostra o relatório detalhado (contas.js) logo abaixo, pronto para imprimir ou salvar em PDF.
 function gRelatorio(tipo) {
+  if (tipo.startsWith('empresa:') && valoresOcultos()) { pedirSenhaValores(() => gRelatorio(tipo)); return; }
   $('cMes').value = GA.mes;
   if ([...$('cTipo').options].some((o) => o.value === tipo)) $('cTipo').value = tipo;
   $('blocoContas').hidden = false; $('gApp').after($('blocoContas'));

@@ -8,6 +8,8 @@ let COOP = null; // id da cooperativa do gestor (vem do index.html)
 // ---------- AJUDANTES ----------
 const hora = (t) => (t ? t.slice(0, 5) : '');                       // "06:30:00" -> "06:30"
 const dinheiro = (v) => (v == null ? 'sem valor' : 'R$ ' + Number(v).toFixed(2).replace('.', ','));
+// Valor A RECEBER (ou "Sobra"): escondido até digitar a senha dos valores (gestao.js).
+const rv = (v) => (typeof valoresOcultos === 'function' && valoresOcultos() ? 'R$ •••• 🔒' : dinheiro(v));
 const dataBR = (d) => (d ? d.split('-').reverse().join('/') : '');   // "2027-05-08" -> "08/05/2027"
 const cpfBonito = (c) => (c || '').replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
 const DIAS = [['seg a sex', 'Segunda a sexta'], ['seg a sab', 'Segunda a sábado'],
@@ -70,7 +72,7 @@ const RECEITAS = {
       { n: 'itinerario', r: 'Itinerário (caminho e paradas, na ordem)', tipo: 'texto' },
       { n: 'motorista_id', r: 'Motorista fixo (as viagens já nascem com ele)', tipo: 'escolha',
         op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista').eq('situacao', 'ativo').order('nome')) },
-      { n: 'valor', r: 'A RECEBER da empresa por viagem (R$)', tipo: 'number' },
+      { n: 'valor', r: 'A RECEBER da empresa por viagem (R$)', tipo: 'number', receber: true },
       { n: 'valor_motorista', r: 'A PAGAR ao motorista por viagem (R$)', tipo: 'number' },
       { n: 'ativo', r: 'Roteiro ativo', tipo: 'marcar', padrao: true },
     ],
@@ -108,8 +110,8 @@ const RECEITAS = {
       'Apanha ' + hora(r.apanha) + (r.retorno ? ' · retorno ' + hora(r.retorno) : '') + ' · ' + periodicidade(r) +
       (r.qtd_passageiros ? ' · ' + r.qtd_passageiros + ' passageiro(s)' : '') + ' · Motorista: ' + (r.perfis ? r.perfis.nome : 'nenhum fixo') +
       (r.ativo === false ? ' · INATIVO' : ''),
-      'Receber ' + dinheiro(r.valor) + ' · Pagar motorista ' + dinheiro(r.valor_motorista) +
-      (r.valor != null && r.valor_motorista != null ? ' · Sobra ' + dinheiro(r.valor - r.valor_motorista) : '')],
+      'Receber ' + rv(r.valor) + ' · Pagar motorista ' + dinheiro(r.valor_motorista) +
+      (r.valor != null && r.valor_motorista != null ? ' · Sobra ' + rv(r.valor - r.valor_motorista) : '')],
   },
 
   trechos: {
@@ -118,11 +120,11 @@ const RECEITAS = {
     campos: [
       { n: 'origem', r: 'Cidade de origem', tipo: 'escolha', obr: true, op: CIDADES },
       { n: 'destino', r: 'Cidade de destino', tipo: 'escolha', obr: true, op: CIDADES },
-      { n: 'valor', r: 'A RECEBER da empresa por viagem (R$)', tipo: 'number', obr: true },
+      { n: 'valor', r: 'A RECEBER da empresa por viagem (R$)', tipo: 'number', obr: true, receber: true },
       { n: 'valor_motorista', r: 'A PAGAR ao motorista por viagem (R$)', tipo: 'number', obr: true },
     ],
-    resumo: (t) => [t.origem + ' → ' + t.destino, 'Receber ' + dinheiro(t.valor) + ' · Pagar motorista ' + dinheiro(t.valor_motorista) +
-      ' · Sobra ' + dinheiro(t.valor - t.valor_motorista)],
+    resumo: (t) => [t.origem + ' → ' + t.destino, 'Receber ' + rv(t.valor) + ' · Pagar motorista ' + dinheiro(t.valor_motorista) +
+      ' · Sobra ' + rv(t.valor - t.valor_motorista)],
   },
 
   passageiros: {
@@ -190,7 +192,7 @@ const RECEITAS = {
       { n: 'endereco_apanha', r: 'Local de apanha (rua, número, bairro)' },
       { n: 'telefone_passageiro', r: 'Telefone do passageiro' },
       { n: 'destino', r: 'Indo para' },
-      { n: 'valor_total', r: 'Valor a COBRAR pela viagem (R$)', tipo: 'number', obr: true },
+      { n: 'valor_total', r: 'Valor a COBRAR pela viagem (R$)', tipo: 'number', obr: true, receber: true },
       { n: 'pct_empresa', r: '% que a empresa paga', tipo: 'number' },
       { n: 'valor_motorista', r: 'A PAGAR ao motorista (R$)', tipo: 'number', obr: true },
       { n: 'motorista_id', r: 'Motorista que vai fazer', tipo: 'escolha', obr: true, op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista')) },
@@ -218,7 +220,7 @@ const RECEITAS = {
     },
     resumo: (a) => [dataBR(a.data) + ' ' + hora(a.hora) + ' · ' + (a.passageiro_nome || 'passageiro cadastrado') + ' (' + (a.empresas ? a.empresas.nome : '') + ')',
       (a.origem || '?') + ' → ' + (a.destino || '?') + ' · ' + a.status + (a.perfis ? ' · ' + a.perfis.nome : ''),
-      'Total ' + dinheiro(a.valor_total) + ' · Empresa ' + dinheiro(a.valor_empresa) + ' (' + a.pct_empresa + '%) · Passageiro ' + dinheiro(a.valor_passageiro) +
+      'Total ' + rv(a.valor_total) + ' · Empresa ' + rv(a.valor_empresa) + ' (' + a.pct_empresa + '%) · Passageiro ' + dinheiro(a.valor_passageiro) +
       (a.passageiro_pagou ? ' ✔ pago' : ' · a receber') + ' · Motorista ' + dinheiro(a.valor_motorista)],
   },
 
@@ -256,13 +258,13 @@ const simNao = (v) => (v === false ? 'Não' : 'Sim');
 const COLUNAS = {
   empresas: [['Empresa', (e) => e.nome], ['CNPJ', (e) => e.cnpj], ['Contato', (e) => e.contato],
     ['Avulsa: empresa paga', (e) => (e.avulsa_pct_empresa == null ? 50 : e.avulsa_pct_empresa) + '%']],
-  trechos: [['Trecho', (t) => t.origem + ' → ' + t.destino], ['Receber', (t) => dinheiro(t.valor)],
-    ['Pagar motorista', (t) => dinheiro(t.valor_motorista)], ['Sobra', (t) => dinheiro(t.valor - t.valor_motorista)]],
+  trechos: [['Trecho', (t) => t.origem + ' → ' + t.destino], ['Receber', (t) => rv(t.valor)],
+    ['Pagar motorista', (t) => dinheiro(t.valor_motorista)], ['Sobra', (t) => rv(t.valor - t.valor_motorista)]],
   roteiros: [['Empresa', (r) => r.empresas && r.empresas.nome], ['Origem', (r) => r.origem || ''], ['Destino', (r) => r.destino], ['Apanha', (r) => hora(r.apanha)],
     ['Retorno', (r) => hora(r.retorno)], ['Periodicidade', (r) => periodicidade(r)], ['Passageiros', (r) => r.qtd_passageiros || ''],
-    ['Motorista fixo', (r) => (r.perfis ? r.perfis.nome : '—')], ['Itinerário', (r) => r.itinerario || ''], ['Receber', (r) => dinheiro(r.valor)],
+    ['Motorista fixo', (r) => (r.perfis ? r.perfis.nome : '—')], ['Itinerário', (r) => r.itinerario || ''], ['Receber', (r) => rv(r.valor)],
     ['Pagar motorista', (r) => dinheiro(r.valor_motorista)],
-    ['Sobra', (r) => (r.valor != null && r.valor_motorista != null ? dinheiro(r.valor - r.valor_motorista) : '')], ['Ativo', (r) => simNao(r.ativo)]],
+    ['Sobra', (r) => (r.valor != null && r.valor_motorista != null ? rv(r.valor - r.valor_motorista) : '')], ['Ativo', (r) => simNao(r.ativo)]],
   passageiros: [['Nome', (p) => p.nome], ['Empresa', (p) => p.empresas && p.empresas.nome],
     ['Roteiro', (p) => (p.roteiros ? p.roteiros.destino + ' ' + hora(p.roteiros.apanha) : '')], ['Endereço', (p) => p.endereco],
     ['Telefone', (p) => p.telefone], ['Ativo', (p) => simNao(p.ativo)]],
@@ -275,7 +277,7 @@ const COLUNAS = {
     ['Data', (a) => dataBR(a.data)], ['Hora', (a) => hora(a.hora)], ['Passageiro', (a) => a.passageiro_nome || 'cadastrado'],
     ['Apanha', (a) => a.endereco_apanha || ''], ['Motorista', (a) => (a.perfis ? a.perfis.nome : 'falta escolher')],
     ['Empresa', (a) => a.empresas && a.empresas.nome], ['Trajeto', (a) => (a.origem || '?') + ' → ' + (a.destino || '?')],
-    ['Total', (a) => dinheiro(a.valor_total)], ['Empresa paga', (a) => dinheiro(a.valor_empresa) + ' (' + a.pct_empresa + '%)'],
+    ['Total', (a) => rv(a.valor_total)], ['Empresa paga', (a) => rv(a.valor_empresa) + ' (' + a.pct_empresa + '%)'],
     ['Passageiro paga', (a) => dinheiro(a.valor_passageiro) + (a.passageiro_pagou ? ' ✔' : '')],
     ['Motorista', (a) => a.perfis && a.perfis.nome], ['Pagar motorista', (a) => dinheiro(a.valor_motorista)], ['Situação', (a) => a.status]],
   cidades: [['Cidade', (c) => c.nome], ['Km de Salvador', (c) => c.distancia_km], ['Observação', (c) => c.obs]],
@@ -398,6 +400,8 @@ async function abrirFormulario(nome, linha, lugar) {
       el = document.createElement('input');
       el.type = c.tipo || 'text';
       if (c.tipo === 'number') el.step = 'any';
+      // Valor a receber com a senha dos valores fechada: dá para digitar, mas não para ver.
+      if (c.receber && rv(0).includes('🔒')) { el.type = 'password'; el.placeholder = '🔒 oculto'; }
     }
     el.id = id;
     let valor = linha ? linha[c.n] : c.padrao;
