@@ -355,6 +355,14 @@ async function abrirCadastro(nome) {
   const rc = RECEITAS[nome];
   $('qualCadastro').value = nome; $('buscaCad').value = '';
   $('novoCad').hidden = !!rc.semNovo;
+  // "Novo motorista": botão de gerar o link de entrada no app, ao lado do "+ Novo".
+  if (!$('linkCad')) {
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'linkCad'; b.textContent = '🔗 Gerar link de entrada';
+    b.style.cssText = 'background:#fff;color:var(--teal);border:1.5px solid var(--teal)';
+    b.onclick = () => caixaLinkEntrada();
+    $('novoCad').after(b);
+  }
+  $('linkCad').hidden = nome !== 'convites';
   const area = $('areaCadastro');
   area.innerHTML = '<p class="pequeno">Carregando...</p>';
   let q = banco.from(rc.tabela).select(rc.select || '*').order(rc.ordem);
@@ -513,4 +521,24 @@ async function linkPedidoEmpresa(area) {
     try { await navigator.clipboard.writeText(link()); } catch (e) { prompt('Copie o link:', link()); return; }
     b.textContent = 'Link copiado ✓'; setTimeout(() => { b.textContent = 'Copiar link'; }, 2500);
   };
+}
+
+// LINK DE ENTRADA NO APP (13/12): abre o app já no cadastro do motorista novo, com a cooperativa escolhida.
+// Quem já tem conta toca em "Já tenho conta. Entrar".
+function caixaLinkEntrada() {
+  const link = typeof linkConviteMG === 'function' ? linkConviteMG() : location.origin + location.pathname + '?novo=1&coop=' + COOP;
+  const texto = typeof textoConviteMG === 'function' ? textoConviteMG() : link;
+  const velho = $('caixaLink'); if (velho) { velho.remove(); return; }
+  const f = document.createElement('div'); f.className = 'formcad'; f.id = 'caixaLink';
+  f.innerHTML = '<strong>🔗 Link de entrada no app</strong><p class="pequeno" style="margin:4px 0 8px">Mande para o motorista. O link abre o app no cadastro, com a sua cooperativa já escolhida.</p>' +
+    '<input readonly style="width:100%;font-size:14px"><div class="botoes"><button type="button">Enviar pelo WhatsApp</button>' +
+    '<button type="button" class="cinza">Copiar link</button></div>';
+  const inp = f.querySelector('input'); inp.value = link; inp.onclick = () => inp.select();
+  const [zap, copiar] = f.querySelectorAll('button');
+  zap.onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+  copiar.onclick = async () => {
+    try { await navigator.clipboard.writeText(link); } catch (e) { inp.select(); return; }
+    copiar.textContent = 'Link copiado ✓'; setTimeout(() => { copiar.textContent = 'Copiar link'; }, 2500);
+  };
+  $('areaCadastro').prepend(f);
 }

@@ -89,8 +89,8 @@ function linkConviteMG() {
 function textoConviteMG() {
   return 'Olá! Você foi convidado para dirigir com a nossa cooperativa no app Rota RHAqui.\n\n' +
     '1) Abra o link: ' + linkConviteMG() + '\n' +
-    '2) Preencha CPF, senha e seus dados e toque em Criar conta.\n' +
-    '3) Depois mande a foto da CNH e do CRLV pelo app.\n\n' +
+    '2) Preencha seus dados e escolha sua foto, a CNH e o CRLV (pode ser print).\n' +
+    '3) Toque em "Conferir dados e enviar".\n\n' +
     'Assim que o gestor aprovar, seu acesso é liberado.';
 }
 
@@ -360,6 +360,8 @@ async function abrirFichaMG(m) {
     if (suspensoNoDia(m)) botao('▶ Tirar suspensão', '', () => tirarSuspensaoMG(m));
     else botao('🚫 Suspender por um tempo', 'perigo', () => formSuspenderMG(m, lugarForm));
   }
+  if (m.situacao === 'ativo') botao('🔁 Transferir rota', '', () => formTransferirMG(m, lugarForm));
+  botao('🔑 Zerar senha (1 a 9)', 'cinza', () => zerarSenhaMG(m, lugarForm));
   botao('Editar dados', 'cinza', () => abrirFormulario('motoristas', m, lugarForm));
   botao('Fechar', 'cinza', () => { f.innerHTML = ''; });
   c.append(botoes, lugarForm);
@@ -423,4 +425,135 @@ async function formAvisoMG(m, lugar) {
     d.textContent = dataCurta(a.criado_em) + ' · ' + (a.lido_em ? '✔ lido' : 'ainda não leu') + '\n' + a.texto;
     f.append(d);
   }
+}
+
+// ---------- ZERAR SENHA (13/12) ----------
+// O motorista errou a data de nascimento e não consegue recuperar a senha: o gestor zera para 123456789.
+// No próximo acesso o app pede para ele conferir a data de nascimento e criar uma senha nova.
+async function zerarSenhaMG(m, lugar) {
+  const primeiro = m.nome.split(' ')[0];
+  if (!confirm('Zerar a senha de ' + m.nome + '?\n\nA senha dele passa a ser 123456789. Quando ele entrar, o app pede para conferir a data de nascimento e criar uma senha nova.')) return;
+  const { data, error } = await banco.rpc('zerar_senha_motorista', { p_id: m.id });
+  if (error || data !== 'ok') { alert('Não deu certo: ' + (error ? error.message : data)); return; }
+  lugar.innerHTML = '';
+  const f = document.createElement('div'); f.className = 'formcad'; f.style.marginTop = '10px';
+  f.innerHTML = '<strong></strong><p class="pequeno" style="margin:6px 0 0"></p><div class="botoes"><button type="button">Avisar pelo WhatsApp</button><button type="button" class="cinza">Fechar</button></div>';
+  f.querySelector('strong').textContent = '✔ Senha de ' + primeiro + ' zerada: agora é 123456789';
+  f.querySelector('p').textContent = 'Avise o motorista: entrar com o CPF e a senha 123456789, conferir a data de nascimento e criar a senha nova.';
+  const texto = 'Olá, ' + primeiro + '! Zerei a sua senha do app Rota RHAqui.\n\n' +
+    '1) Abra o app: ' + location.origin + location.pathname + '\n' +
+    '2) Entre com o seu CPF e a senha 123456789\n' +
+    '3) Confira a sua data de nascimento (é ela que você usa se esquecer a senha) e crie uma senha nova.';
+  const [zap, fechar] = f.querySelectorAll('button');
+  const tel = (m.telefone || '').replace(/\D/g, '');
+  zap.onclick = () => window.open('https://wa.me/' + (tel ? (tel.length <= 11 ? '55' : '') + tel : '') + '?text=' + encodeURIComponent(texto), '_blank');
+  fechar.onclick = () => { lugar.innerHTML = ''; };
+  lugar.append(f);
+}
+
+// ---------- TRANSFERIR ROTA (13/12) ----------
+// Passa os roteiros fixos de um motorista (e as viagens marcadas que ainda não começaram) para outro.
+// Sem data "até": transfere de vez (o roteiro muda de motorista fixo).
+// Com data "até": só cobre um período (férias, folga): passa as viagens desses dias e o roteiro continua com ele.
+async function formTransferirMG(m, lugar) {
+  lugar.innerHTML = '<p class="pequeno">Carregando...</p>';
+  const agora = new Date().toISOString();
+  const [rots, outros, viagens] = await Promise.all([
+    banco.from('roteiros').select('id, origem, destino, apanha, retorno, empresas(nome)').eq('motorista_id', m.id).order('apanha'),
+    banco.from('perfis').select('id, nome, suspenso_ate').eq('papel', 'motorista').eq('situacao', 'ativo').neq('id', m.id).order('nome'),
+    banco.from('viagens').select('id, roteiro_id, saida_prevista').eq('motorista_id', m.id).lte('status', 1).gte('saida_prevista', agora),
+  ]);
+  lugar.innerHTML = '';
+  const f = document.createElement('div'); f.className = 'formcad'; f.style.marginTop = '10px';
+  const tit = document.createElement('strong'); tit.textContent = '🔁 Transferir rota de ' + m.nome.split(' ')[0]; f.append(tit);
+  const lista = rots.data || [];
+  const vs = viagens.data || [];
+  const semRoteiro = vs.filter((v) => !v.roteiro_id).length;
+  if (!lista.length && !vs.length) {
+    const p = document.createElement('p'); p.className = 'pequeno';
+    p.textContent = m.nome.split(' ')[0] + ' não tem roteiro fixo nem viagens marcadas para transferir.';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'cinza'; b.textContent = 'Fechar'; b.onclick = () => { lugar.innerHTML = ''; };
+    f.append(p, b); lugar.append(f); return;
+  }
+  const hora = (h) => (h || '').slice(0, 5);
+  const p1 = document.createElement('label'); p1.textContent = '1. Quais roteiros?'; f.append(p1);
+  const marcas = [];
+  for (const r of lista) {
+    const l = document.createElement('label'); l.className = 'marcar'; l.style.marginTop = '6px';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true; cb.value = r.id;
+    const n = vs.filter((v) => v.roteiro_id === r.id).length;
+    l.append(cb, (r.empresas ? r.empresas.nome : '') + ' x ' + (r.origem ? r.origem + ' → ' : '') + r.destino + ' · ' + hora(r.apanha) +
+      (r.retorno ? '/' + hora(r.retorno) : '') + ' · ' + n + ' viagem(ns) marcada(s)');
+    marcas.push(cb); f.append(l);
+  }
+  let cbExtra = null;
+  if (semRoteiro) {
+    const l = document.createElement('label'); l.className = 'marcar'; l.style.marginTop = '6px';
+    cbExtra = document.createElement('input'); cbExtra.type = 'checkbox'; cbExtra.checked = true;
+    l.append(cbExtra, 'Viagens extras (fora dos roteiros): ' + semRoteiro); f.append(l);
+  }
+  const p2 = document.createElement('label'); p2.textContent = '2. Para qual motorista?'; f.append(p2);
+  const sel = document.createElement('select'); sel.append(new Option('Escolha...', ''));
+  const hojeD = new Date().toISOString().slice(0, 10);
+  for (const o of outros.data || []) sel.append(new Option(o.nome + (o.suspenso_ate && o.suspenso_ate >= hojeD ? ' (suspenso)' : ''), o.id));
+  f.append(sel);
+  const p3 = document.createElement('label'); p3.textContent = '3. A partir de quando?'; f.append(p3);
+  const de = document.createElement('input'); de.type = 'date'; de.value = hojeD; f.append(de);
+  const p4 = document.createElement('label'); p4.textContent = 'Até (opcional: só para cobrir férias ou folga)'; f.append(p4);
+  const ate = document.createElement('input'); ate.type = 'date'; f.append(ate);
+  if (typeof campoData === 'function') { campoData(de); campoData(ate); }
+  const dica = document.createElement('p'); dica.className = 'pequeno';
+  const explicar = () => {
+    dica.textContent = ate.value
+      ? '➜ Só as viagens desse período passam para o outro motorista. O roteiro continua sendo de ' + m.nome.split(' ')[0] + '.'
+      : '➜ Transferência de vez: o roteiro passa a ser do outro motorista e as viagens futuras também.';
+  };
+  ate.addEventListener('change', explicar); explicar(); f.append(dica);
+  const msg = document.createElement('p'); msg.className = 'pequeno';
+  const bts = document.createElement('div'); bts.className = 'botoes';
+  const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = 'Transferir';
+  const nao = document.createElement('button'); nao.type = 'button'; nao.className = 'cinza'; nao.textContent = 'Cancelar';
+  nao.onclick = () => { lugar.innerHTML = ''; };
+  ok.onclick = async () => {
+    const ids = marcas.filter((c) => c.checked).map((c) => c.value);
+    const extras = !!(cbExtra && cbExtra.checked);
+    if (!ids.length && !extras) { msg.textContent = 'Marque pelo menos um roteiro.'; return; }
+    if (!sel.value) { msg.textContent = 'Escolha o motorista que vai assumir.'; return; }
+    if (!de.value) { msg.textContent = 'Informe a partir de quando.'; return; }
+    if (ate.value && ate.value < de.value) { msg.textContent = 'A data "até" é antes da data "a partir de".'; return; }
+    const novoNome = sel.selectedOptions[0].text;
+    if (!confirm('Transferir para ' + novoNome + '?')) return;
+    ok.disabled = true; msg.textContent = 'Transferindo...';
+    try {
+      const { data: c } = await banco.from('carros').select('id').eq('motorista_id', sel.value).maybeSingle();
+      const inicio = new Date(de.value + 'T00:00:00-03:00').toISOString();
+      const desde = inicio > agora ? inicio : agora;   // nunca mexe no que já passou
+      const fimISO = ate.value ? new Date(new Date(ate.value + 'T00:00:00-03:00').getTime() + 86400000).toISOString() : null;
+      let total = 0;
+      const passar = async (filtro) => {
+        let q = banco.from('viagens').update({ motorista_id: sel.value, carro_id: c ? c.id : null })
+          .eq('motorista_id', m.id).lte('status', 1).gte('saida_prevista', desde);
+        if (fimISO) q = q.lt('saida_prevista', fimISO);
+        const r = await filtro(q).select('id');
+        if (r.error) throw r.error;
+        total += (r.data || []).length;
+      };
+      if (ids.length) await passar((q) => q.in('roteiro_id', ids));
+      if (extras) await passar((q) => q.is('roteiro_id', null));
+      // Sem "até": o roteiro muda de dono (as viagens geradas daqui para frente já nascem com o novo motorista).
+      if (!ate.value && ids.length) {
+        const r = await banco.from('roteiros').update({ motorista_id: sel.value }).in('id', ids);
+        if (r.error) throw r.error;
+      }
+      alert('Pronto! ' + total + ' viagem(ns) passaram para ' + novoNome + '.' +
+        (!ate.value && ids.length ? '\n' + ids.length + ' roteiro(s) agora são de ' + novoNome + '.' : '') +
+        (c ? '' : '\nAtenção: ' + novoNome + ' não tem carro ligado. Escolha o carro na aba Cadastros > Carros.'));
+      lugar.innerHTML = '';
+      carregarMotoristasG();
+    } catch (e) { ok.disabled = false; msg.textContent = 'Não deu certo: ' + e.message; }
+  };
+  bts.append(ok, nao);
+  f.append(bts, msg);
+  lugar.append(f);
+  f.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }

@@ -90,6 +90,40 @@
     .status-botoes button small{display:block;font-weight:400;color:var(--suave);font-size:11px}
     .status-botoes button.ativo{background:var(--teal);color:#fff;border-color:var(--teal)}
     .status-botoes button.ativo small{color:#e6f4f1}
+    /* DATA: dá para DIGITAR (dd/mm/aaaa) ou tocar no calendário (ícone à direita). */
+    .data-caixa{position:relative}
+    .data-caixa input.data-txt{padding-right:56px;margin:0}
+    .data-caixa .data-ic{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:40px;height:40px;display:grid;place-items:center;
+      color:var(--teal);pointer-events:none}
+    .data-caixa .data-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .data-caixa input.data-real{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:46px;height:46px;min-width:0;
+      margin:0;padding:0;border:0;opacity:0;cursor:pointer;z-index:2}
+    /* DOCUMENTOS do cadastro novo: escolher a imagem e ver a miniatura. */
+    .doc-novo{border:1.5px dashed var(--linha);border-radius:14px;padding:10px 12px;margin-top:10px}
+    .doc-novo.ok{border-style:solid;border-color:var(--teal);background:#f3faf8}
+    .doc-novo .cab{display:flex;align-items:center;gap:10px}
+    .doc-novo .cab img{width:64px;height:48px;object-fit:cover;border-radius:8px;flex:none}
+    .doc-novo strong{display:block;font-size:14px}
+    .doc-novo .escolher{display:inline-block;margin-top:8px;padding:9px 14px;border-radius:999px;border:1.5px solid var(--teal);color:var(--teal);
+      font-weight:700;font-size:13px;cursor:pointer}
+    .doc-novo input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+    .secao-novo{font-family:"Sora",sans-serif;font-size:15px;margin:22px 0 2px;color:var(--verde)}
+    /* CONFERIR DADOS: tela cheia com o resumo antes de enviar. */
+    .conferir{position:fixed;inset:0;z-index:80;background:var(--creme);overflow:auto;padding:18px 16px 120px}
+    .conferir .cx{max-width:460px;margin:0 auto;background:#fff;border:1px solid var(--linha);border-radius:20px;padding:18px}
+    .conferir h1{margin:0 0 4px}
+    .conferir dl{margin:10px 0 0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:14px}
+    .conferir dt{color:var(--suave)} .conferir dd{margin:0;font-weight:700;word-break:break-word}
+    .conferir .fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+    .conferir .fotos div{font-size:12px;color:var(--suave);text-align:center}
+    .conferir .fotos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block;margin-bottom:4px;background:var(--creme)}
+    .conferir .rodape{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--linha);padding:10px 16px 16px}
+    .conferir .rodape .bts{max-width:460px;margin:0 auto;display:flex;gap:8px}
+    .conferir .rodape button{margin:0}.conferir .rodape .botao2{flex:0 0 38%}
+    .conferir .msg{max-width:460px;margin:0 auto 8px;font-size:14px;text-align:center;min-height:18px}
+    .conferir .msg.erro{color:var(--erro)}
+    .feito-lista{list-style:none;padding:0;margin:14px 0 0;text-align:left;font-size:14px}
+    .feito-lista li{padding:8px 12px;border-radius:12px;background:#f3faf8;margin-top:6px}
   </style>
 </head>
 <body>
@@ -120,12 +154,15 @@
         </div>
         <label for="nNome">Nome completo</label><input id="nNome" autocomplete="name">
         <label for="nNasc">Data de nascimento</label><input id="nNasc" type="date" autocomplete="bday">
-        <div class="dica">Ela é usada se você esquecer a senha.</div>
+        <div class="dica">Digite (ex.: 25/03/1985) ou toque no calendário. Ela é usada se você esquecer a senha.</div>
         <label for="nTel">Telefone (WhatsApp)</label><input id="nTel" type="tel" inputmode="tel" placeholder="(71) 99999-9999">
         <label for="nCoop">Cooperativa</label><select id="nCoop"><option value="">Escolha...</option></select>
         <label for="nCidade">Cidade onde você mora</label><input id="nCidade" placeholder="Ex.: Candeias">
         <label for="nBairro">Bairro</label><input id="nBairro" placeholder="Ex.: Centro">
-        <p class="dica">Depois de criar a conta, você envia sua foto, a CNH e o CRLV. O gestor confere e libera seu acesso.</p>
+        <!-- FOTOS OBRIGATÓRIAS: foto do perfil, CNH (com validade) e CRLV. Pode ser foto ou print da tela. -->
+        <h2 class="secao-novo">Fotos e documentos (obrigatórios)</h2>
+        <p class="dica" style="margin:0">Pode ser foto tirada na hora, da galeria ou print da tela (ex.: CNH Digital).</p>
+        <div id="docsNovo"></div>
       </div>
       <button id="botao" type="submit">Entrar</button>
       <button id="trocar" class="link" type="button">Primeiro acesso? Criar conta</button>
@@ -225,13 +262,13 @@
     $('trocar').onclick = () => {
       criandoConta = !criandoConta;
       $('titulo').textContent = criandoConta ? 'Criar conta' : 'Entrar';
-      $('botao').textContent = criandoConta ? 'Criar conta' : 'Entrar';
+      $('botao').textContent = criandoConta ? 'Conferir dados e enviar' : 'Entrar';
       $('trocar').textContent = criandoConta ? 'Já tenho conta. Entrar' : 'Primeiro acesso? Criar conta';
       $('soCriar').hidden = !criandoConta;
-      $('subtitulo').textContent = criandoConta ? 'Motorista novo: preencha seus dados. Seu acesso é liberado depois que o gestor aprovar.'
+      $('subtitulo').textContent = criandoConta ? 'Motorista novo: preencha tudo, confira e envie. O gestor da cooperativa aprova o seu acesso.'
                                                 : 'Use seu CPF e a senha cadastrada na sua cooperativa.';
       $('senha').autocomplete = criandoConta ? 'new-password' : 'current-password';
-      if (criandoConta) carregarCooperativas();
+      if (criandoConta) { carregarCooperativas(); if (!DOCS_NOVO) DOCS_NOVO = camposDocs($('docsNovo'), { foto: 1, cnh: 1, crlv: 1 }); }
       avisar('');
     };
 
@@ -248,6 +285,156 @@
         b.setAttribute('aria-label', mostrar ? 'Esconder senha' : 'Mostrar senha');
       };
     });
+
+    // 4a1) OLHINHO em qualquer campo de senha criado depois (ex.: "Esqueci minha senha").
+    function olhoEm(campo) {
+      const caixa = document.createElement('div'); caixa.className = 'senha-caixa';
+      campo.before(caixa); caixa.append(campo);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'olho-senha'; b.setAttribute('aria-label', 'Mostrar senha');
+      b.innerHTML = OLHO_ABERTO;
+      b.onclick = () => {
+        const mostrar = campo.type === 'password';
+        campo.type = mostrar ? 'text' : 'password';
+        b.innerHTML = mostrar ? OLHO_FECHADO : OLHO_ABERTO;
+        b.setAttribute('aria-label', mostrar ? 'Esconder senha' : 'Mostrar senha');
+      };
+      caixa.append(b);
+      return campo;
+    }
+
+    // 4a1b) DATA: a pessoa DIGITA (dd/mm/aaaa) ou toca no ícone do calendário.
+    //       O campo de calendário original continua lá (invisível, em cima do ícone) e guarda a data
+    //       no formato do banco (aaaa-mm-dd). Por isso o resto do código continua lendo ".value" dele.
+    const ICONE_CAL = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+    function campoData(real) {
+      if (!real || real.dataset.digitavel) return real;
+      real.dataset.digitavel = '1';
+      const caixa = document.createElement('div'); caixa.className = 'data-caixa';
+      const txt = document.createElement('input'); txt.type = 'text'; txt.className = 'data-txt';
+      txt.inputMode = 'numeric'; txt.placeholder = 'dd/mm/aaaa'; txt.maxLength = 10; txt.autocomplete = 'off';
+      if (real.id) {
+        txt.id = real.id + 'Txt';
+        const rot = document.querySelector('label[for="' + real.id + '"]'); if (rot) rot.htmlFor = txt.id;
+      }
+      if (real.getAttribute('aria-label')) txt.setAttribute('aria-label', real.getAttribute('aria-label'));
+      real.before(caixa);
+      const ic = document.createElement('span'); ic.className = 'data-ic'; ic.innerHTML = ICONE_CAL;
+      caixa.append(txt, ic, real);
+      real.classList.add('data-real'); real.tabIndex = -1; real.setAttribute('aria-label', 'Abrir calendário');
+      const mostrar = () => { txt.value = real.value ? real.value.split('-').reverse().join('/') : ''; };
+      mostrar();
+      // Enquanto digita: põe as barras sozinho. Com a data completa e válida, passa para o campo real.
+      txt.oninput = () => {
+        const n = txt.value.replace(/\D/g, '').slice(0, 8);
+        txt.value = n.length > 4 ? n.slice(0, 2) + '/' + n.slice(2, 4) + '/' + n.slice(4) : n.length > 2 ? n.slice(0, 2) + '/' + n.slice(2) : n;
+        let iso = '';
+        if (n.length === 8) {
+          const d = +n.slice(0, 2), m = +n.slice(2, 4), a = +n.slice(4);
+          const t = new Date(Date.UTC(a, m - 1, d));
+          if (a >= 1900 && a <= 2100 && t.getUTCDate() === d && t.getUTCMonth() === m - 1) iso = n.slice(4) + '-' + n.slice(2, 4) + '-' + n.slice(0, 2);
+        }
+        txt.style.borderColor = n.length === 8 && !iso ? 'var(--erro)' : '';
+        if (real.value !== iso) { real.value = iso; real.dispatchEvent(new Event('input', { bubbles: true })); real.dispatchEvent(new Event('change', { bubbles: true })); }
+      };
+      // Escolheu no calendário: mostra no campo de digitar.
+      real.addEventListener('change', () => { if (document.activeElement !== txt) mostrar(); });
+      real.addEventListener('input', () => { if (document.activeElement !== txt) mostrar(); });
+      real.addEventListener('click', () => { try { real.showPicker(); } catch (e) { /* celular abre sozinho */ } });
+      return real;
+    }
+
+    // 4a1c) FOTOS E DOCUMENTOS do motorista novo (todos obrigatórios). "quais" diz o que pedir:
+    //       foto (perfil), nasc (data de nascimento), cnh (foto + validade), crlv. Devolve "ler()" para conferir.
+    function camposDocs(lugar, quais) {
+      const arquivos = {};
+      const itens = [
+        ['foto', 'Sua foto (de rosto)', 'Aparece para o gestor e para os passageiros.'],
+        ['cnh', 'CNH (carteira de motorista)', 'Foto da CNH aberta ou print da CNH Digital.'],
+        ['crlv', 'CRLV (documento do carro)', 'Foto do documento ou print do CRLV Digital.'],
+      ].filter(([k]) => quais[k]);
+      let nasc = null, vence = null;
+      if (quais.nasc) {
+        const l = document.createElement('label'); l.textContent = 'Data de nascimento'; l.htmlFor = 'dnNasc';
+        nasc = document.createElement('input'); nasc.type = 'date'; nasc.id = 'dnNasc';
+        lugar.append(l, nasc); campoData(nasc);
+      }
+      for (const [k, titulo, dica] of itens) {
+        const d = document.createElement('div'); d.className = 'doc-novo';
+        d.innerHTML = '<div class="cab"><div style="flex:1"><strong></strong><div class="dica"></div></div></div>' +
+          '<label class="escolher">Escolher foto ou print<input type="file" accept="image/*"></label>';
+        d.querySelector('strong').textContent = titulo + ' *';
+        d.querySelector('.dica').textContent = dica;
+        const inp = d.querySelector('input[type=file]');
+        inp.onchange = () => {
+          const f = inp.files[0]; if (!f) return;
+          arquivos[k] = f; d.classList.add('ok');
+          d.querySelector('.escolher').firstChild.textContent = 'Trocar';
+          let im = d.querySelector('.cab img');
+          if (!im) { im = document.createElement('img'); im.alt = titulo; d.querySelector('.cab').prepend(im); }
+          im.src = URL.createObjectURL(f);
+          d.querySelector('.dica').textContent = '✔ ' + (f.name || 'imagem escolhida');
+        };
+        lugar.append(d);
+        if (k === 'cnh') {
+          const l = document.createElement('label'); l.textContent = 'Validade da CNH (está escrita na carteira) *'; l.htmlFor = 'dnVence';
+          vence = document.createElement('input'); vence.type = 'date'; vence.id = 'dnVence';
+          d.append(l, vence); campoData(vence);
+        }
+      }
+      return {
+        // Confere se está tudo preenchido. Devolve o erro (texto) ou os dados prontos.
+        ler() {
+          const hoje = new Date().toISOString().slice(0, 10);
+          if (quais.nasc && !nasc.value) return { erro: 'Informe a data de nascimento.' };
+          if (quais.foto && !arquivos.foto) return { erro: 'Escolha a sua foto.' };
+          if (quais.cnh && !arquivos.cnh) return { erro: 'Escolha a foto ou o print da CNH.' };
+          if (quais.cnh && !vence.value) return { erro: 'Informe a validade da CNH.' };
+          if (quais.cnh && vence.value < hoje) return { erro: 'Essa CNH está vencida. Para dirigir pela cooperativa, a CNH precisa estar na validade.' };
+          if (quais.crlv && !arquivos.crlv) return { erro: 'Escolha a foto ou o print do CRLV.' };
+          return { arquivos, nascimento: nasc ? nasc.value : null, cnh_vence: vence ? vence.value : null };
+        },
+      };
+    }
+    let DOCS_NOVO = null;   // campos de documentos do "Criar conta" (montados na primeira vez)
+
+    // 4a1d) Envia as fotos que faltam e grava no perfil (usado no Criar conta e na tela de espera).
+    async function enviarDocs(docs) {
+      const mudou = {};
+      if (docs.arquivos.foto) mudou.foto = await enviar(docs.arquivos.foto, 'foto.jpg');
+      if (docs.arquivos.cnh) mudou.cnh_foto = await enviar(docs.arquivos.cnh, 'cnh.jpg');
+      if (docs.arquivos.crlv) mudou.crlv_foto = await enviar(docs.arquivos.crlv, 'crlv.jpg');
+      if (docs.cnh_vence) mudou.cnh_vence = docs.cnh_vence;
+      if (docs.nascimento) mudou.nascimento = docs.nascimento;
+      const { error } = await banco.from('perfis').update(mudou).eq('id', eu);
+      if (error) throw error;
+    }
+
+    // 4a1e) TELA "CONFIRA SEUS DADOS": mostra tudo antes de enviar. "Corrigir" volta; "Enviar" chama aoEnviar().
+    function conferirDados(linhas, fotos, aoEnviar) {
+      const t = document.createElement('div'); t.className = 'conferir';
+      t.innerHTML = '<div class="cx"><h1>Confira seus dados</h1><p class="sub" style="margin:0">Está tudo certo? Se tiver algo errado, toque em Corrigir.</p>' +
+        '<dl></dl><div class="fotos"></div></div>' +
+        '<div class="rodape"><div class="msg" role="status"></div><div class="bts"><button type="button" class="botao2">Corrigir</button>' +
+        '<button type="button" class="enviar">Está certo · Enviar</button></div></div>';
+      const dl = t.querySelector('dl');
+      for (const [r, v] of linhas) {
+        const dt = document.createElement('dt'); dt.textContent = r; const dd = document.createElement('dd'); dd.textContent = v || '—';
+        dl.append(dt, dd);
+      }
+      for (const [r, f] of fotos) {
+        const d = document.createElement('div'); const im = document.createElement('img'); im.alt = r; im.src = URL.createObjectURL(f);
+        d.append(im, r); t.querySelector('.fotos').append(d);
+      }
+      const msg = t.querySelector('.msg'), ok = t.querySelector('.enviar');
+      t.querySelector('.botao2').onclick = () => t.remove();
+      ok.onclick = async () => {
+        ok.disabled = true; msg.className = 'msg'; msg.textContent = 'Enviando... (pode levar alguns segundos)';
+        try { await aoEnviar(); t.remove(); }
+        catch (e) { ok.disabled = false; msg.className = 'msg erro'; msg.textContent = e.message; }
+      };
+      document.body.append(t);
+    }
+    const dataBRx = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 
     // 4a2) Busca as cooperativas para a lista do "Criar conta" (só uma vez).
     let coopsCarregadas = false;
@@ -266,6 +453,7 @@
     if (convite.has('novo') && !criandoConta) $('trocar').onclick();
 
     // 4b) CPF: enquanto digita, coloca os pontos e o traço (000.000.000-00).
+    campoData($('nNasc'));
     $('cpf').oninput = () => {
       const n = $('cpf').value.replace(/\D/g, '').slice(0, 11); // \D = tudo que não é número
       $('cpf').value = n.replace(/(\d{3})(\d)/, '$1.$2').replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/(\d{3})(\d{1,2})$/, '$1-$2');
@@ -294,31 +482,44 @@
         if (!dados.nome || !dados.nascimento || !dados.telefone || !dados.cooperativa_id || !dados.cidade || !dados.bairro) {
           avisar('Preencha nome, data de nascimento, telefone, cooperativa, cidade e bairro.', 'erro'); return;
         }
+        const docs = DOCS_NOVO.ler();
+        if (docs.erro) { avisar(docs.erro, 'erro'); return; }
+        avisar('');
+        // Mostra o resumo. Só cria a conta quando a pessoa toca em "Está certo · Enviar".
+        conferirDados([
+          ['CPF', $('cpf').value], ['Nome', dados.nome], ['Nascimento', dataBRx(dados.nascimento)], ['Telefone', dados.telefone],
+          ['Cooperativa', $('nCoop').selectedOptions[0].text], ['Cidade', dados.cidade], ['Bairro', dados.bairro],
+          ['Validade da CNH', dataBRx(docs.cnh_vence)],
+        ], [['Foto', docs.arquivos.foto], ['CNH', docs.arquivos.cnh], ['CRLV', docs.arquivos.crlv]], async () => {
+          let r = await banco.auth.signUp({ email, password: senha, options: { data: dados } });
+          if (r.error) throw new Error(traduzirErro(r.error.message));
+          if (!r.data.session) {
+            r = await banco.auth.signInWithPassword({ email, password: senha });
+            if (r.error) throw new Error(traduzirErro(r.error.message));
+          }
+          eu = r.data.user.id;
+          try { await enviarDocs(docs); }
+          catch (e) { /* a conta já existe: a tela de espera mostra o que faltou enviar */ }
+          await mostrarPainel();
+        });
+        return;
       }
       $('botao').disabled = true;
       avisar('Aguarde...');
 
       // "await" espera a resposta do Supabase antes de seguir.
-      // No "Criar conta", os dados vão junto ("data") e o banco cria o perfil como PENDENTE.
-      const resposta = criandoConta
-        ? await banco.auth.signUp({ email, password: senha, options: { data: dados } })
-        : await banco.auth.signInWithPassword({ email, password: senha });
-
+      // (No "Criar conta", a conta é criada lá em cima, depois do "Confira seus dados": o banco cria o perfil como PENDENTE.)
+      const resposta = await banco.auth.signInWithPassword({ email, password: senha });
       $('botao').disabled = false;
-      if (resposta.error) {
-        avisar(traduzirErro(resposta.error.message), 'erro');
-      } else if (criandoConta && !resposta.data.session) {
-        avisar('Conta criada! Agora toque em "Já tenho conta. Entrar".', 'ok');
-      } else {
-        mostrarPainel();
-      }
+      if (resposta.error) avisar(traduzirErro(resposta.error.message), 'erro');
+      else mostrarPainel();
     };
 
     // 6) Deixa as mensagens de erro do Supabase em português.
     function traduzirErro(msg) {
       if (msg.includes('Invalid login')) return 'CPF ou senha incorretos.';
       if (msg.includes('Email not confirmed')) return 'Sua conta ainda não foi liberada. Fale com o gestor da cooperativa.';
-      if (msg.includes('already registered')) return 'Este CPF já tem conta. Use "Entrar".';
+      if (msg.includes('already registered')) return 'Este CPF já tem conta. Toque em Corrigir e depois em "Já tenho conta. Entrar".';
       if (msg.includes('Password')) return 'A senha precisa ter pelo menos 6 caracteres.';
       return 'Não deu certo: ' + msg;
     }
@@ -373,30 +574,56 @@
       }
     }
 
-    // 7-espera) TELA DE ESPERA do motorista novo: manda foto, CNH e CRLV e aguarda o gestor aprovar.
+    // 7-espera) TELA DE ESPERA do motorista novo. Se ainda faltar alguma foto ou documento, pede só o que falta,
+    //           com UM botão: "Conferir dados e enviar". Com tudo enviado, só avisa que o gestor vai conferir.
     function telaAguardando() {
       const p = $('painel');
       p.querySelector('.topo').hidden = true;
       const t = document.createElement('div'); t.className = 'espera';
-      const textos = {
-        pendente: ['⏳', 'Cadastro enviado!', 'Agora envie sua foto, a CNH (obrigatória e dentro da validade) e o CRLV. O gestor da cooperativa confere e libera seu acesso. Volte aqui depois para ver se já foi liberado.'],
-        inativo: ['⛔', 'Acesso pausado', 'Seu cadastro está inativo nesta cooperativa. Fale com o gestor.'],
-        recusado: ['⛔', 'Cadastro não aprovado', 'O gestor não aprovou o seu cadastro. Fale com ele para saber o motivo.'],
-      }[perfil.situacao] || ['⏳', 'Aguardando', ''];
       t.innerHTML = '<div class="icone"></div><h1></h1><p class="sub"></p>';
-      t.querySelector('.icone').textContent = textos[0]; t.querySelector('h1').textContent = textos[1];
-      t.querySelector('.sub').textContent = textos[2];
       p.prepend(t);
-      if (perfil.situacao === 'pendente') {
-        // Foto da pessoa (bloco que já existe) + documentos (motorista.js).
-        $('blocoFoto').hidden = false; $('blocoFoto').querySelector('h2').textContent = perfil.foto ? 'Sua foto ✔ (pode trocar)' : '1. Envie sua foto';
-        t.after($('blocoFoto'));
-        const docs = document.createElement('div'); $('blocoFoto').after(docs);
-        blocoMeusDocumentos(docs, true);
-        const ver = document.createElement('button'); ver.type = 'button'; ver.className = 'botao2'; ver.textContent = 'Já fui liberado? Conferir';
-        ver.onclick = () => location.reload();
-        docs.after(ver);
+      const escrever = (icone, titulo, texto) => {
+        t.querySelector('.icone').textContent = icone; t.querySelector('h1').textContent = titulo; t.querySelector('.sub').textContent = texto;
+      };
+      if (perfil.situacao !== 'pendente') {
+        const [i, h, x] = {
+          inativo: ['⛔', 'Acesso pausado', 'Seu cadastro está inativo nesta cooperativa. Fale com o gestor.'],
+          recusado: ['⛔', 'Cadastro não aprovado', 'O gestor não aprovou o seu cadastro. Fale com ele para saber o motivo.'],
+        }[perfil.situacao] || ['⏳', 'Aguardando', ''];
+        escrever(i, h, x); return;
       }
+      const hoje = new Date().toISOString().slice(0, 10);
+      const falta = { foto: !perfil.foto, cnh: !perfil.cnh_foto || !perfil.cnh_vence || perfil.cnh_vence < hoje, crlv: !perfil.crlv_foto };
+      if (!falta.foto && !falta.cnh && !falta.crlv) {
+        escrever('✅', 'Cadastro enviado!', 'O gestor da cooperativa vai conferir seus dados e documentos. ' +
+          'Quando ele aprovar, é só abrir o app e entrar com seu CPF e senha.');
+        const ul = document.createElement('ul'); ul.className = 'feito-lista';
+        ['✔ Seus dados', '✔ Sua foto', '✔ CNH · válida até ' + dataBRx(perfil.cnh_vence), '✔ CRLV'].forEach((x) => {
+          const li = document.createElement('li'); li.textContent = x; ul.append(li);
+        });
+        t.append(ul);
+        return;
+      }
+      escrever('📋', 'Falta pouco!', 'Envie o que está faltando abaixo. Depois toque em "Conferir dados e enviar".');
+      const caixa = document.createElement('div'); caixa.style.textAlign = 'left'; t.append(caixa);
+      if (falta.cnh && perfil.cnh_vence && perfil.cnh_vence < hoje) {
+        const v = document.createElement('p'); v.className = 'dica'; v.style.color = 'var(--erro)';
+        v.textContent = 'A CNH enviada venceu em ' + dataBRx(perfil.cnh_vence) + '. Envie a CNH nova.'; caixa.append(v);
+      }
+      const campos = camposDocs(caixa, falta);
+      const msg = document.createElement('div'); msg.id = 'avisoEspera'; msg.className = 'dica'; msg.style.minHeight = '18px';
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Conferir dados e enviar';
+      b.onclick = () => {
+        const docs = campos.ler();
+        msg.style.color = 'var(--erro)';
+        if (docs.erro) { msg.textContent = docs.erro; return; }
+        msg.textContent = '';
+        const linhas = [['Nome', perfil.nome], ['Telefone', perfil.telefone], ['Cidade', perfil.cidade], ['Bairro', perfil.bairro]];
+        if (docs.cnh_vence) linhas.push(['Validade da CNH', dataBRx(docs.cnh_vence)]);
+        conferirDados(linhas, [['Foto', docs.arquivos.foto], ['CNH', docs.arquivos.cnh], ['CRLV', docs.arquivos.crlv]].filter((x) => x[1]),
+          async () => { await enviarDocs(docs); location.reload(); });
+      };
+      caixa.append(b, msg);
     }
 
     // 7a) Mostra a foto redonda. As fotos ficam num "armário" privado, então
@@ -571,12 +798,12 @@
   <!-- Tela de cadastros do gestor (arquivo separado para ficar mais fácil de ler). -->
   <script src="viagens.js?v=gps1"></script>
   <script src="contas.js?v=ant1"></script>
-  <script src="cadastros.js?v=ant1"></script>
-  <script src="motorista.js?v=gps1"></script>
+  <script src="cadastros.js?v=cad1"></script>
+  <script src="motorista.js?v=cad1"></script>
   <script src="confirmar.js?v=conf1"></script>
-  <script src="motoristas.js?v=ant1"></script>
+  <script src="motoristas.js?v=cad1"></script>
   <script src="gestor-app.js?v=ant1"></script>
   <script src="gestao.js?v=rec2"></script>
-  <script src="conta.js?v=conta1"></script>
+  <script src="conta.js?v=cad1"></script>
 </body>
 </html>

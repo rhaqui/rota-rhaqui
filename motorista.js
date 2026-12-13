@@ -423,19 +423,20 @@ function blocoMeusDocumentos(onde, espera) {
     l.innerHTML = '<div style="flex:1"><strong></strong><div class="pequeno"></div>' +
       '<input type="file" accept="image/*" style="margin-top:6px"><button type="button" class="mini">Enviar foto</button></div>';
     l.querySelector('strong').textContent = rotulo;
-    l.querySelector('.pequeno').textContent = perfil[campo] ? '✔ Enviado (pode trocar)' : 'Falta enviar: tire uma foto nítida do documento aberto.';
+    l.querySelector('.pequeno').textContent = perfil[campo] ? '✔ Enviado (pode trocar)' : 'Falta enviar: foto nítida do documento aberto ou print do documento digital.';
     const ehCnh = campo === 'cnh_foto';
     if (ehCnh) {
       // CNH: além da foto, a VALIDADE é obrigatória e não pode estar vencida.
       const hoje = new Date().toISOString().slice(0, 10);
       const ok = perfil.cnh_vence && perfil.cnh_vence >= hoje;
       l.querySelector('strong').textContent = rotulo + ' · obrigatória';
-      l.querySelector('.pequeno').textContent = !perfil.cnh_foto ? 'Falta enviar: tire uma foto nítida da CNH aberta.' :
+      l.querySelector('.pequeno').textContent = !perfil.cnh_foto ? 'Falta enviar: foto nítida da CNH aberta ou print da CNH Digital.' :
         !perfil.cnh_vence ? '⚠️ Falta informar a validade da CNH.' :
         ok ? '✔ Enviada · válida até ' + perfil.cnh_vence.split('-').reverse().join('/') : '🔴 CNH vencida em ' + perfil.cnh_vence.split('-').reverse().join('/') + '. Envie a CNH nova.';
       const lv = document.createElement('label'); lv.textContent = 'Validade da CNH (está escrita na carteira)'; lv.style.marginTop = '8px';
       const iv = document.createElement('input'); iv.type = 'date'; iv.className = 'mVence'; iv.value = perfil.cnh_vence || '';
       l.querySelector('input[type=file]').before(lv, iv);
+      if (typeof campoData === 'function') campoData(iv);   // dá para digitar a data ou usar o calendário
       l.querySelector('button').textContent = 'Salvar CNH';
     }
     if (perfil[campo]) {
