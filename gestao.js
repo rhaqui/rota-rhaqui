@@ -365,8 +365,8 @@ async function blocoPagamentoMot(lugar) {
   const { data: ants } = await banco.from('antecipacoes').select('*').eq('motorista_id', eu).order('pedida_em', { ascending: false }).limit(12);
   const conta = {};
   for (const m of meses) conta[m] = { ganho: 0, antecipado: 0, pago: 0 };
-  for (const v of vs) { const m = diaBahia(v.saida_prevista).slice(0, 7); if (v.status === 5 && conta[m]) conta[m].ganho += Number(v.valor_motorista || 0); }
-  for (const a of avs) { const m = a.data.slice(0, 7); if (a.status === 'feita' && conta[m]) conta[m].ganho += Number(a.valor_motorista || 0); }
+  for (const v of vs) { const m = diaBahia(v.saida_prevista).slice(0, 7); if (v.status === 5 && !v.avulsa_id && conta[m]) conta[m].ganho += Number(v.valor_motorista || 0); }
+  for (const a of avs) { const m = a.data.slice(0, 7); if (a.status === 'feita' && conta[m]) conta[m].ganho += Number(a.valor_motorista || 0) - (a.passageiro_pagou ? Math.min(Number(a.valor_passageiro || 0), Number(a.valor_motorista || 0)) : 0); }
   for (const a of ants || []) {
     const m = a.mes.slice(0, 7); if (!conta[m] || a.status === 'recusada') continue;
     conta[m].antecipado += Number(a.valor); if (a.status === 'paga') conta[m].pago += Number(a.valor);

@@ -44,6 +44,7 @@ function estilosMotorista() {
     '.app-cab .logo{width:52px;height:52px;display:grid;place-items:center}' +
     '.app-cab .logo img{width:52px;height:52px;object-fit:contain}' +
     '.app-cab .rot{font-size:12px;color:var(--suave)}' +
+    '.av-ganho{background:#fff;border-radius:14px;padding:12px 14px;margin:8px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}.av-ganho>b{display:block}.av-ganho small{color:#667}.av-ganho ul{list-style:none;margin:8px 0 0;padding:0}.av-ganho li b{white-space:nowrap}.av-ganho li{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px dashed #e3e3e3;font-size:14px}.av-ganho li.ok{color:#1f7a4d}.av-ganho li.pend{color:#b86a10}' +
     '.app-cab .coop{font-family:"Sora",sans-serif;font-weight:700;font-size:18px;color:var(--verde);line-height:1.15}' +
     '.app-cab .eu{margin-left:auto;width:52px;height:52px;border-radius:14px;object-fit:cover;background:var(--menta);display:grid;place-items:center;font-weight:700;color:var(--verde)}' +
     '.olhinho{margin:0 0 0 auto;width:auto;background:none;color:#E58A1F;padding:6px}' +
@@ -214,7 +215,7 @@ async function minhasViagens(diaIni, diaFim) {
   return data || [];
 }
 async function minhasAvulsas(diaIni, diaFim) {
-  const { data } = await banco.from('avulsas').select('data, valor_motorista, status').eq('motorista_id', eu).gte('data', diaIni).lt('data', diaFim);
+  const { data } = await banco.from('avulsas').select('data, valor_motorista, valor_passageiro, passageiro_pagou, status').eq('motorista_id', eu).gte('data', diaIni).lt('data', diaFim);
   return data || [];
 }
 const proxMes = (a, m) => (m === 12 ? (a + 1) + '-01-01' : a + '-' + doisDig(m + 1) + '-01');
@@ -269,7 +270,7 @@ async function telaInicio(app) {
   try {
     const ini = a + '-' + doisDig(m) + '-01';
     const [vs, avs] = await Promise.all([minhasViagens(ini, proxMes(a, m)), minhasAvulsas(ini, proxMes(a, m))]);
-    const feitas = vs.filter((v) => v.status === 5); const avFeitas = avs.filter((x) => x.status === 'feita');
+    const feitas = vs.filter((v) => v.status === 5 && !v.avulsa_id); const avFeitas = avs.filter((x) => x.status === 'feita');
     const soma = (l) => l.reduce((t, x) => t + Number(x.valor_motorista || 0), 0);
     caixa.append(cartaoMes('fixo', MESES[m - 1], 'Fixos e turnos', soma(feitas), feitas.length),
                  cartaoMes('extra', MESES[m - 1], 'Extras (avulsas)', soma(avFeitas), avFeitas.length));
@@ -298,7 +299,8 @@ function mostrarCartoes(lista, viagens, textoVazio) {
     c.className = 'vcard' + (v.status === 5 ? ' feita' : v.status >= 2 ? ' andamento' : '');
     c.innerHTML = '<div class="faixa"></div><div class="meio"><small>Tipo: <b></b></small><div class="traj"></div><small>Passageiros: <b class="np"></b></small></div>' +
       '<div class="hora">Horário<b></b></div><div class="acao"></div>';
-    c.querySelector('.meio b').textContent = v.status === 5 ? 'Fixo · finalizada' : v.status >= 2 ? 'Fixo · em andamento' : 'Fixo';
+    const tipo = v.avulsa_id ? 'Avulsa' : 'Fixo';
+    c.querySelector('.meio b').textContent = v.status === 5 ? tipo + ' · finalizada' : v.status >= 2 ? tipo + ' · em andamento' : tipo;
     c.querySelector('.traj').textContent = v.descricao || '';
     c.querySelector('.np').textContent = (v.viagem_passageiros || []).length || (v.passageiros_texto ? v.passageiros_texto.split(',').length : 0);
     c.querySelector('.hora b').textContent = horaDe(v.saida_prevista);
@@ -358,11 +360,12 @@ async function telaGanhos(app) {
   const barras = document.createElement('div'); barras.className = 'barras'; app.append(barras);
   secao(app, 'Resumo por mês');
   const lista = document.createElement('div'); app.append(lista);
+  const avBox = document.createElement('div'); app.append(avBox);   // avulsas do mês (preenchido no fim)
   let vs = [], avs = [];
   try { [vs, avs] = await Promise.all([minhasViagens(MOT.ano + '-01-01', (MOT.ano + 1) + '-01-01'), minhasAvulsas(MOT.ano + '-01-01', (MOT.ano + 1) + '-01-01')]); }
   catch (e) { lista.textContent = 'Não deu certo: ' + e.message; return; }
   const porMes = Array.from({ length: 12 }, () => ({ total: 0, qtd: 0 }));
-  for (const v of vs) if (v.status === 5) { const i = Number(diaBahia(v.saida_prevista).slice(5, 7)) - 1; porMes[i].total += Number(v.valor_motorista || 0); porMes[i].qtd++; }
+  for (const v of vs) if (v.status === 5 && !v.avulsa_id) { const i = Number(diaBahia(v.saida_prevista).slice(5, 7)) - 1; porMes[i].total += Number(v.valor_motorista || 0); porMes[i].qtd++; }
   for (const x of avs) if (x.status === 'feita') { const i = Number(x.data.slice(5, 7)) - 1; porMes[i].total += Number(x.valor_motorista || 0); porMes[i].qtd++; }
   const maior = Math.max(1, ...porMes.map((p) => p.total || p.qtd));
   porMes.forEach((p, i) => {
@@ -380,6 +383,34 @@ async function telaGanhos(app) {
     l.querySelector('span b').textContent = valor(p.total);
     if (!p.total) l.querySelector('span b').textContent = MOT.esconder ? 'R$ ••••' : 'valor a definir';
     lista.append(l);
+  }
+  await avulsasDoMes(avBox);
+}
+
+// Viagens avulsas do mês atual: quanto é do motorista, o que ele já recebeu
+// do passageiro em mãos e a parte da empresa (pendente ou paga à cooperativa).
+async function avulsasDoMes(app) {
+  const hoje = hojeISO(); const [a, m] = hoje.split('-').map(Number);
+  const { data } = await banco.from('avulsas')
+    .select('data, hora, origem, destino, status, valor_motorista, valor_passageiro, valor_empresa, passageiro_pagou, empresa_pagou, passageiro_nome, empresas(nome), passageiros(nome)')
+    .eq('motorista_id', eu).neq('status', 'cancelada').gte('data', a + '-' + doisDig(m) + '-01').lt('data', proxMes(a, m)).order('data');
+  if (!data || !data.length) return;
+  secao(app, 'Viagens avulsas de ' + MESES[m - 1]);
+  for (const x of data) {
+    const emMaos = x.passageiro_pagou ? Math.min(Number(x.valor_passageiro || 0), Number(x.valor_motorista || 0)) : 0;
+    const falta = Math.max(0, Number(x.valor_motorista || 0) - emMaos);
+    const c = document.createElement('div'); c.className = 'av-ganho';
+    c.innerHTML = '<b></b><small></small><ul></ul>';
+    c.querySelector('b').textContent = x.data.split('-').reverse().join('/') + ' · ' + (x.origem || '') + ' → ' + (x.destino || '');
+    c.querySelector('small').textContent = ((x.passageiros && x.passageiros.nome) || x.passageiro_nome || '') + (x.empresas ? ' · ' + x.empresas.nome : '') +
+      (x.status === 'feita' ? ' · finalizada' : ' · a fazer');
+    const ul = c.querySelector('ul');
+    const item = (txt, val, cls) => { const li = document.createElement('li'); if (cls) li.className = cls; li.innerHTML = '<span></span><b></b>'; li.firstChild.textContent = txt; li.lastChild.textContent = valor(val); ul.append(li); };
+    item('Sua parte', x.valor_motorista);
+    if (emMaos) item('✔ Recebido do passageiro em mãos', emMaos, 'ok');
+    item(falta ? '⏳ A receber da ' + MOT.coop + (Number(x.valor_empresa || 0) && !x.empresa_pagou ? ' (quando a empresa pagar)' : '') : '✔ Nada a receber da ' + MOT.coop, falta, falta ? 'pend' : 'ok');
+    if (Number(x.valor_empresa || 0)) item((x.empresa_pagou ? '✔ ' : '⏳ ') + (x.empresas ? x.empresas.nome : 'Empresa') + ' paga à ' + MOT.coop + (x.empresa_pagou ? ' (pago)' : ' (pendente)'), x.valor_empresa, x.empresa_pagou ? 'ok' : 'pend');
+    app.append(c);
   }
 }
 

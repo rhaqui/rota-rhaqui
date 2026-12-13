@@ -179,8 +179,8 @@ const RECEITAS = {
   },
 
   avulsas: {
-    titulo: 'Viagem avulsa (benefício)', tabela: 'avulsas', ordem: 'data', select: '*, empresas(nome), perfis(nome)', oculto: true,
-    aviso: 'Benefício Viagem Avulsa: a EMPRESA pede pelo link uma viagem fora do roteiro para o funcionário e informa quanto o passageiro paga e quanto a empresa paga. Os pedidos novos aparecem como "Pedida": toque para escolher o motorista e o valor dele, e mude para "Confirmada".',
+    titulo: 'Viagem avulsa (benefício)', tabela: 'avulsas', ordem: 'data', select: '*, empresas(nome), perfis(nome)', oculto: true, filtro: (q) => q.neq('status', 'feita'),
+    aviso: 'Benefício Viagem Avulsa: a EMPRESA pede pelo link uma viagem fora do roteiro para o funcionário e informa quanto o passageiro paga e quanto a empresa paga. Os pedidos novos aparecem como "Pedida": toque para escolher o motorista e o valor dele, e mude para "Confirmada". Quando o motorista finaliza a viagem, ela sai daqui e fica só nos relatórios (Contas).',
     topo: (area) => linkPedidoEmpresa(area),
     campos: [
       { n: 'empresa_id', r: 'Empresa', tipo: 'escolha', obr: true, op: () => opcoes('empresas', 'id, nome', (x) => x.nome) },
@@ -197,7 +197,8 @@ const RECEITAS = {
       { n: 'valor_motorista', r: 'A PAGAR ao motorista (R$)', tipo: 'number', obr: true },
       { n: 'motorista_id', r: 'Motorista que vai fazer', tipo: 'escolha', obr: true, op: () => opcoes('perfis', 'id, nome', (x) => x.nome, (q) => q.eq('papel', 'motorista')) },
       { n: 'status', r: 'Situação', tipo: 'escolha', obr: true, op: async () => [['pedida', 'Pedida'], ['confirmada', 'Confirmada'], ['feita', 'Feita'], ['cancelada', 'Cancelada']] },
-      { n: 'passageiro_pagou', r: 'Passageiro já pagou a parte dele', tipo: 'marcar', padrao: false },
+      { n: 'passageiro_pagou', r: 'Passageiro já pagou a parte dele ao motorista', tipo: 'marcar', padrao: false },
+      { n: 'empresa_pagou', r: 'Empresa já pagou a parte dela à cooperativa', tipo: 'marcar', padrao: false },
       { n: 'solicitante', r: 'Quem pediu na empresa' },
       { n: 'observacao', r: 'Observação' },
     ],
@@ -279,6 +280,7 @@ const COLUNAS = {
     ['Empresa', (a) => a.empresas && a.empresas.nome], ['Trajeto', (a) => (a.origem || '?') + ' → ' + (a.destino || '?')],
     ['Total', (a) => rv(a.valor_total)], ['Empresa paga', (a) => rv(a.valor_empresa) + ' (' + a.pct_empresa + '%)'],
     ['Passageiro paga', (a) => dinheiro(a.valor_passageiro) + (a.passageiro_pagou ? ' ✔' : '')],
+    ['Empresa paga', (a) => dinheiro(a.valor_empresa) + (a.empresa_pagou ? ' ✔' : ' · pendente')],
     ['Motorista', (a) => a.perfis && a.perfis.nome], ['Pagar motorista', (a) => dinheiro(a.valor_motorista)], ['Situação', (a) => a.status]],
   cidades: [['Cidade', (c) => c.nome], ['Km de Salvador', (c) => c.distancia_km], ['Observação', (c) => c.obs]],
   convites: [['Nome', (p) => p.nome], ['CPF', (p) => cpfBonito(p.cpf)], ['Telefone', (p) => p.telefone], ['Carro', (p) => p.placa],

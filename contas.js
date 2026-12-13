@@ -68,7 +68,7 @@ async function gerarRelatorio() {
 
     const { data: viagens } = await banco.from('viagens')
       .select('numero, saida_prevista, descricao, sentido, valor, motorista_nome, passageiros_texto, perfis(nome), viagem_passageiros(presente, passageiros(nome))')
-      .eq('empresa_id', empresaId).eq('status', 5).gte('saida_prevista', ini).lt('saida_prevista', fim)
+      .eq('empresa_id', empresaId).eq('status', 5).is('avulsa_id', null).gte('saida_prevista', ini).lt('saida_prevista', fim)
       .order('saida_prevista');
     const linhas = (viagens || []).map((v) => [
       v.numero || '', dataCurta(v.saida_prevista), horaDe(v.saida_prevista), v.descricao || '',
@@ -77,13 +77,13 @@ async function gerarRelatorio() {
     const totalV = tabela(rel, 'Viagens', ['Nº', 'Data', 'Hora', 'Itinerário', 'Passageiros', 'Motorista', 'Valor'], linhas);
 
     const { data: avs } = await banco.from('avulsas')
-      .select('data, hora, passageiro_nome, origem, destino, valor_total, pct_empresa, valor_empresa, passageiros(nome)')
+      .select('data, hora, passageiro_nome, origem, destino, valor_total, pct_empresa, valor_empresa, empresa_pagou, passageiros(nome)')
       .eq('empresa_id', empresaId).eq('status', 'feita').gte('data', d1).lt('data', d2).order('data');
     let totalA = 0;
     if ((avs || []).length) {
-      totalA = tabela(rel, 'Benefício Viagem Avulsa (parte da empresa)', ['Data', 'Passageiro', 'Trajeto', 'Total', '% empresa', 'Empresa paga'],
+      totalA = tabela(rel, 'Benefício Viagem Avulsa (parte da empresa)', ['Data', 'Passageiro', 'Trajeto', 'Total', '% empresa', 'Situação', 'Empresa paga'],
         avs.map((a) => [a.data.split('-').reverse().join('/'), (a.passageiros ? a.passageiros.nome : a.passageiro_nome) || '',
-          (a.origem || '') + ' → ' + (a.destino || ''), reais(a.valor_total), a.pct_empresa + '%', Number(a.valor_empresa || 0)]));
+          (a.origem || '') + ' → ' + (a.destino || ''), reais(a.valor_total), a.pct_empresa + '%', a.empresa_pagou ? '✅ Recebido' : '⏳ Pendente', Number(a.valor_empresa || 0)]));
     }
     resumoFinal(rel, [['Viagens (' + linhas.length + ')', totalV], ['Viagens avulsas', totalA], ['TOTAL A RECEBER', totalV + totalA]]);
   } else {
@@ -92,8 +92,8 @@ async function gerarRelatorio() {
     cab.querySelector('.pequeno').textContent = (coop ? coop.nome : '') + ' · ' + nomeDoMes(mes);
     const { data: viagens } = await banco.from('viagens')
       .select('valor_motorista, motorista_nome, perfis(nome)')
-      .eq('status', 5).gte('saida_prevista', ini).lt('saida_prevista', fim);
-    const { data: avs } = await banco.from('avulsas').select('valor_motorista, perfis(nome)')
+      .eq('status', 5).is('avulsa_id', null).gte('saida_prevista', ini).lt('saida_prevista', fim);
+    const { data: avs } = await banco.from('avulsas').select('valor_motorista, valor_passageiro, passageiro_pagou, perfis(nome)')
       .eq('status', 'feita').gte('data', d1).lt('data', d2);
     // Antecipações já pagas deste mês (saem do pagamento do dia combinado).
     const { data: ants } = await banco.from('antecipacoes').select('valor, taxa, perfis(nome)').eq('mes', d1).eq('status', 'paga');
@@ -102,17 +102,22 @@ async function gerarRelatorio() {
     // Soma por motorista.
     const por = {};
     const somar = (nome, campo, valor) => {
-      por[nome] = por[nome] || { viagens: 0, semValor: 0, valorViagens: 0, avulsas: 0, valorAvulsas: 0 };
+      por[nome] = por[nome] || { viagens: 0, semValor: 0, valorViagens: 0, avulsas: 0, valorAvulsas: 0, emMaos: 0 };
       por[nome][campo]++;
       if (valor == null) por[nome].semValor++;
       else por[nome][campo === 'viagens' ? 'valorViagens' : 'valorAvulsas'] += Number(valor);
     };
     for (const v of viagens || []) somar(v.perfis ? v.perfis.nome : (v.motorista_nome || 'Sem motorista'), 'viagens', v.valor_motorista);
-    for (const a of avs || []) somar(a.perfis ? a.perfis.nome : 'Sem motorista', 'avulsas', a.valor_motorista);
+    for (const a of avs || []) {
+      const n = a.perfis ? a.perfis.nome : 'Sem motorista';
+      somar(n, 'avulsas', a.valor_motorista);
+      // Parte do passageiro que ele pagou direto ao motorista (já está com o motorista).
+      if (a.passageiro_pagou) por[n].emMaos += Math.min(Number(a.valor_passageiro || 0), Number(a.valor_motorista || 0));
+    }
     const linhas = Object.entries(por).sort().map(([nome, x]) => [nome, x.viagens, x.avulsas,
-      x.semValor ? x.semValor + ' sem valor' : '', reais(x.valorViagens + x.valorAvulsas), antPor[nome] ? '− ' + reais(antPor[nome]) : '',
-      Number(x.valorViagens + x.valorAvulsas - (antPor[nome] || 0))]);
-    const total = tabela(rel, 'Resumo por motorista', ['Motorista', 'Viagens', 'Avulsas', 'Atenção', 'Ganhou', 'Antecipado', 'A pagar no dia'], linhas);
+      x.semValor ? x.semValor + ' sem valor' : '', reais(x.valorViagens + x.valorAvulsas), x.emMaos ? '− ' + reais(x.emMaos) : '', antPor[nome] ? '− ' + reais(antPor[nome]) : '',
+      Number(x.valorViagens + x.valorAvulsas - x.emMaos - (antPor[nome] || 0))]);
+    const total = tabela(rel, 'Resumo por motorista', ['Motorista', 'Viagens', 'Avulsas', 'Atenção', 'Ganhou', 'Recebeu do passageiro', 'Antecipado', 'A pagar no dia'], linhas);
     if (linhas.some((l) => l[3])) {
       const p = document.createElement('p'); p.className = 'pequeno';
       p.textContent = 'Atenção: há viagens sem "valor a pagar ao motorista". Preencha o valor no roteiro (vale para as próximas viagens).';
@@ -120,8 +125,13 @@ async function gerarRelatorio() {
     }
     const totalAnt = (ants || []).reduce((t, a) => t + Number(a.valor), 0);
     const taxas = (ants || []).reduce((t, a) => t + Number(a.taxa), 0);
-    resumoFinal(rel, totalAnt ? [['Ganhos dos motoristas', total + totalAnt], ['Já antecipado', -totalAnt], ['Taxas de antecipação (cooperativa)', taxas],
-      ['TOTAL A PAGAR NO DIA DO PAGAMENTO', total]] : [['TOTAL A PAGAR', total]]);
+    const totalMaos = Object.values(por).reduce((t, x) => t + x.emMaos, 0);
+    const resumo = [];
+    if (totalAnt || totalMaos) resumo.push(['Ganhos dos motoristas', total + totalAnt + totalMaos]);
+    if (totalMaos) resumo.push(['Já recebido dos passageiros (em mãos)', -totalMaos]);
+    if (totalAnt) resumo.push(['Já antecipado', -totalAnt], ['Taxas de antecipação (cooperativa)', taxas]);
+    resumo.push([totalAnt ? 'TOTAL A PAGAR NO DIA DO PAGAMENTO' : 'TOTAL A PAGAR', total]);
+    resumoFinal(rel, resumo);
   }
 }
 

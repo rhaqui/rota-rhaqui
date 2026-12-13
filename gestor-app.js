@@ -254,8 +254,8 @@ async function gTotaisMes(mes) {
   const [ini, fim, d1, d2] = faixaDoMes(mes);
   const [vs, avs, emps] = await Promise.all([
     banco.from('viagens').select('empresa_id, valor, valor_motorista, motorista_id, motorista_nome, perfis(nome)')
-      .eq('status', 5).gte('saida_prevista', ini).lt('saida_prevista', fim),
-    banco.from('avulsas').select('empresa_id, valor_empresa, valor_motorista, motorista_id, perfis(nome)')
+      .eq('status', 5).is('avulsa_id', null).gte('saida_prevista', ini).lt('saida_prevista', fim),
+    banco.from('avulsas').select('empresa_id, valor_empresa, valor_motorista, valor_passageiro, passageiro_pagou, motorista_id, perfis(nome)')
       .eq('status', 'feita').gte('data', d1).lt('data', d2),
     banco.from('empresas').select('id, nome').order('nome'),
   ]);
@@ -270,7 +270,8 @@ async function gTotaisMes(mes) {
     if (v.valor_motorista == null) { m.semValor++; T.semValor++; } else m.total += Number(v.valor_motorista);
   }
   for (const a of avs.data || []) {
-    T.avulsas++; T.receber += Number(a.valor_empresa || 0); T.pagar += Number(a.valor_motorista || 0);
+    const emMaos = a.passageiro_pagou ? Math.min(Number(a.valor_passageiro || 0), Number(a.valor_motorista || 0)) : 0;
+    T.avulsas++; T.receber += Number(a.valor_empresa || 0); T.pagar += Number(a.valor_motorista || 0) - emMaos;
     const e = emp(a.empresa_id); e.avulsas++; e.total += Number(a.valor_empresa || 0);
     const m = mot(a.perfis ? a.perfis.nome : 'Sem motorista'); m.avulsas++; m.total += Number(a.valor_motorista || 0);
   }

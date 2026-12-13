@@ -205,7 +205,7 @@ async function carregarMotoristasG() {
   const [mots, carros, viagens, avulsas] = await Promise.all([
     banco.from('perfis').select('*').eq('papel', 'motorista').order('nome'),
     banco.from('carros').select('motorista_id, modelo, placa, foto_documento'),
-    banco.from('viagens').select('motorista_id, status, valor_motorista, viagem_passageiros(assinado_em)')
+    banco.from('viagens').select('motorista_id, status, valor_motorista, viagem_passageiros(assinado_em)').is('avulsa_id', null)
       .gte('saida_prevista', ini).lt('saida_prevista', fim),
     banco.from('avulsas').select('motorista_id, status, valor_motorista').gte('data', dIni).lt('data', dFim),
   ]);
@@ -342,7 +342,7 @@ async function abrirFichaMG(m) {
   for (let i = 0; i < 6; i++) { meses.unshift(a + '-' + String(mm).padStart(2, '0')); mm--; if (!mm) { mm = 12; a--; } }
   const [ini, , dIni0] = faixaDoMes(meses[0]); const [, fim, , dFim] = faixaDoMes(MG.mes);
   const [vs, avs] = await Promise.all([
-    banco.from('viagens').select('saida_prevista, status, valor_motorista, confirmacao, descricao, viagem_passageiros(assinado_em)').eq('motorista_id', m.id)
+    banco.from('viagens').select('saida_prevista, status, valor_motorista, confirmacao, descricao, viagem_passageiros(assinado_em)').eq('motorista_id', m.id).is('avulsa_id', null)
       .gte('saida_prevista', ini).lt('saida_prevista', fim),
     banco.from('avulsas').select('data, hora, status, valor_motorista, confirmacao, origem, destino').eq('motorista_id', m.id).gte('data', dIni0).lt('data', dFim),
   ]);

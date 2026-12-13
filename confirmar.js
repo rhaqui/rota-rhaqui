@@ -16,7 +16,7 @@ async function viagensPendentes(antesDe) {
   const desde = new Date(agora - 31 * 24 * UMA_HORA).toISOString();
   const [r1, r2] = await Promise.all([
     banco.from('viagens').select('id, saida_prevista, descricao, sentido, status, empresas(nome)')
-      .eq('motorista_id', eu).lt('status', 5).is('confirmacao', null)
+      .eq('motorista_id', eu).lt('status', 5).is('confirmacao', null).is('avulsa_id', null)
       .gte('saida_prevista', desde).lt('saida_prevista', limite).order('saida_prevista'),
     banco.from('avulsas').select('id, data, hora, origem, destino, status, empresas(nome)')
       .eq('motorista_id', eu).in('status', ['pedida', 'confirmada']).is('confirmacao', null)
