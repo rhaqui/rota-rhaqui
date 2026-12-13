@@ -35,6 +35,7 @@ async function iniciarMotoristasGestor() {
       '.mg-convite>div:first-child{flex:1 1 200px}.mg-convite .bts{display:flex;gap:8px;flex-wrap:wrap}' +
       '.mg-convite button{width:auto;margin:0;padding:10px 16px;font-size:13px}' +
       '.mg-convite .cinza{background:#fff;color:var(--verde);border:1px solid var(--linha)}' +
+      '.mg-entrada{background:#fff;border:1.5px solid var(--menta)}' +
       '.mg-mes-grade{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:8px}' +
       '.mg-mes-grade .q{background:#fff;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;border-left:4px solid var(--linha)}' +
       '.mg-mes-grade .q span{font-size:12px;color:var(--suave)}.mg-mes-grade .q b{font:700 22px "Sora",sans-serif;color:var(--verde)}.mg-mes-grade .q small{font-size:12px;color:var(--suave)}' +
@@ -57,6 +58,10 @@ async function iniciarMotoristasGestor() {
       '<div class="pequeno">Mande o link. Ele cria a conta e aparece aqui para você aprovar.</div></div>' +
       '<div class="bts"><button type="button" id="mgZap">Enviar pelo WhatsApp</button>' +
       '<button type="button" id="mgCopiar" class="cinza">Copiar link</button></div></div>' +
+      '<div class="mg-convite mg-entrada"><div><strong>🔗 Link de entrada no app</strong>' +
+      '<div class="pequeno">Para quem já tem conta: abre o app direto na tela de entrar (CPF e senha).</div></div>' +
+      '<div class="bts"><button type="button" id="mgEntZap">Enviar pelo WhatsApp</button>' +
+      '<button type="button" id="mgEntCopiar" class="cinza">Copiar link</button></div></div>' +
       '<div id="mgPend"></div>' +
       '<div class="barra">' +
       '<select id="mgSituacao" aria-label="Situação"><option value="">Todas as situações</option></select>' +
@@ -75,6 +80,14 @@ async function iniciarMotoristasGestor() {
     $('mgCopiar').onclick = async () => {
       try { await navigator.clipboard.writeText(linkConviteMG()); } catch (e) { prompt('Copie o link:', linkConviteMG()); return; }
       $('mgCopiar').textContent = 'Link copiado ✓'; setTimeout(() => { $('mgCopiar').textContent = 'Copiar link'; }, 2500);
+    };
+    // Link de entrada (13/12): o endereço do app, sem o cadastro.
+    const linkEntrada = location.origin + location.pathname;
+    $('mgEntZap').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(
+      'Olá! Este é o link do app Rota RHAqui da nossa cooperativa:\n' + linkEntrada + '\n\nEntre com o seu CPF e a sua senha.'), '_blank');
+    $('mgEntCopiar').onclick = async () => {
+      try { await navigator.clipboard.writeText(linkEntrada); } catch (e) { prompt('Copie o link:', linkEntrada); return; }
+      $('mgEntCopiar').textContent = 'Link copiado ✓'; setTimeout(() => { $('mgEntCopiar').textContent = 'Copiar link'; }, 2500);
     };
     $('mgMes').onchange = () => { MG.mes = $('mgMes').value || mesAtual(); carregarMotoristasG(); };
   }
